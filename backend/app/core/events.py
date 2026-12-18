@@ -6,7 +6,7 @@ Topics: "global", "project:{id}", "task:{id}", "user:{id}".
 import asyncio
 import json
 from collections import defaultdict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
@@ -43,8 +43,15 @@ async def subscribe(topics: list[str]) -> AsyncIterator[dict]:
 router = APIRouter(prefix="/api/events", tags=["events"])
 
 
-def sse_response(request: Request, topic_list: list[str]) -> StreamingResponse:
-    """An SSE response following the given topics. Modules use this to offer a stream scoped to what they allow."""
+def sse_response(
+    request: Request, topic_list: list[str], transform: Callable[[dict], dict | None] | None = None
+) -> StreamingResponse:
+    """An SSE response following the given topics. Modules use this to offer a stream scoped to what they allow.
+
+    `transform` sees every event before it is sent and returns what this reader may get: the event, a
+    reduced copy of it, or None to hold it back. It must not change the event it was given, which other
+    subscribers share.
+    """
 
     async def gen():
         # Read the queue directly: wrapping `anext(subscribe(...))` in wait_for would cancel the generator on
@@ -57,6 +64,8 @@ def sse_response(request: Request, topic_list: list[str]) -> StreamingResponse:
             while True:
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=PING_SECONDS)
+                    if transform and (event := transform(event)) is None:
+                        continue
                     yield f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
                 except TimeoutError:
                     if await request.is_disconnected():

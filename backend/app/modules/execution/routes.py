@@ -289,6 +289,9 @@ async def share_task(task_id: str, user: CurrentUser, session: Db) -> dict:
     return {"token": share.token}
 
 
+SHARED_HIDDEN = ("container_id", "preview_port")
+
+
 @router.get("/shared/{token}")
 async def shared_view(token: str, session: Db) -> dict:
     """Read-only view for someone outside the team. No auth: the token is the access."""
@@ -301,13 +304,24 @@ async def shared_view(token: str, session: Db) -> dict:
     run = await _latest_run(session, share.task_id)
     run_data = None
     if run:
-        full = await run_dict(session, run)
-        run_data = {k: v for k, v in full.items() if k not in ("container_id", "preview_port")}
+        run_data = _shared_run(await run_dict(session, run))
     nodes = await _task_nodes(session, share.task_id)
     # Names only: an outsider must not get the team's emails or phone numbers.
     people_ids = {task.assignee_id, run.user_id if run else None, *(n.owner_user_id for n in nodes)} - {None}
     people = [{"id": u.id, "name": u.name} for u in [await session.get(User, i) for i in people_ids] if u]
     return {"task": to_dict(task), "run": run_data, "nodes": with_depth(nodes), "people": people}
+
+
+def _shared_run(run: dict) -> dict:
+    """A run as a share link may see it: nothing that names the container or its host port."""
+    return {k: v for k, v in run.items() if k not in SHARED_HIDDEN}
+
+
+def _shared_event(event: dict) -> dict:
+    """Events on a share link's stream carry the same shapes as its GET, so a run loses the same fields."""
+    if event["type"] == "run.updated":
+        return {**event, "data": _shared_run(event["data"])}
+    return event
 
 
 async def _shared_task_id(session: AsyncSession, token: str) -> str:
@@ -320,7 +334,7 @@ async def _shared_task_id(session: AsyncSession, token: str) -> str:
 @router.get("/shared/{token}/events")
 async def shared_events(token: str, request: Request, session: Db) -> StreamingResponse:
     """Live updates for a shared task, and only that task."""
-    return sse_response(request, [f"task:{await _shared_task_id(session, token)}"])
+    return sse_response(request, [f"task:{await _shared_task_id(session, token)}"], _shared_event)
 
 
 @router.get("/shared/{token}/log")

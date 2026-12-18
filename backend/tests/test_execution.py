@@ -700,6 +700,38 @@ async def test_share_link_is_read_only_and_needs_no_auth(client, env):
     assert (await client.post(f"/api/shared/{token}")).status_code == 405
 
 
+async def test_share_stream_hides_the_container_like_the_shared_view(client, env):
+    """`run.updated` reaches a share link without the container's id and host port, as the shared GET does."""
+    import json
+
+    from starlette.requests import Request
+
+    from app.core import db
+    from app.modules.execution.routes import shared_events
+
+    env.script(Lead=[say("Done.")])
+    run = await env.deploy()
+    await env.wait_status(run["id"], "done")
+    token = (await client.post(f"/api/tasks/{env.task_id}/share", headers=env.headers)).json()["token"]
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    async with db.SessionLocal() as session:
+        request = Request({"type": "http", "method": "GET", "headers": [], "query_string": b""}, receive)
+        stream = (await shared_events(token, request, session)).body_iterator
+    assert await anext(stream) == ": connected\n\n"
+
+    full = await manager._update_run(None, run["id"], error="")  # publishes run.updated with the full run
+    assert full["container_id"] and full["preview_port"]  # what the team's own stream carries
+    line = await asyncio.wait_for(anext(stream), 2)
+    await stream.aclose()
+    event = json.loads(line.split("data: ", 1)[1])
+    assert event["type"] == "run.updated" and event["data"]["id"] == run["id"]
+    assert "container_id" not in event["data"] and "preview_port" not in event["data"]
+    assert set(event["data"]) == set((await client.get(f"/api/shared/{token}")).json()["run"])
+
+
 def test_truncate_keeps_head_and_tail():
     text = "a" * 50 + "b" * 50
     out = truncate(text, 20)
