@@ -12,6 +12,7 @@ from app.core.users import current_user
 from . import channels, chat, room, seed, service
 from .calendar import provider_for
 from .models import MemoryEntry, memory_dict
+from .slots import merge
 
 router = APIRouter(tags=["pa"])
 
@@ -64,6 +65,29 @@ async def add_event(user_id: str, body: EventIn, user: User = Depends(current_us
     if end <= start:
         raise HTTPException(422, "end must be after start")
     return await provider_for(user).create_event(user_id, body.title, start, end, body.attendees, body.notes)
+
+
+@router.get("/api/pa/availability")
+async def team_availability(user_ids: str, start: str | None = None, end: str | None = None,
+                            user: User = Depends(current_user)) -> dict:  # noqa: B008
+    """Busy time of teammates for the team calendar: merged intervals and nothing else.
+
+    The response type cannot carry a title, attendee or note, so the team view stays inside the privacy rule.
+    """
+    begin = _query_time(start, datetime.now(UTC), user.timezone)
+    finish = _query_time(end, begin + timedelta(days=7), user.timezone)
+    if finish <= begin or finish - begin > timedelta(days=62):
+        raise HTTPException(422, "end must be after start and within 62 days")
+    busy: dict[str, list[dict]] = {}
+    async with SessionLocal() as session:
+        for user_id in dict.fromkeys(u for u in user_ids.split(",") if u):
+            person = await session.get(User, user_id)
+            if not person:
+                continue
+            events = await provider_for(person).list_events(user_id, begin, finish)
+            merged = merge((datetime.fromisoformat(e["start"]), datetime.fromisoformat(e["end"])) for e in events)
+            busy[user_id] = [{"start": a.isoformat(), "end": b.isoformat()} for a, b in merged]
+    return {"start": begin.isoformat(), "end": finish.isoformat(), "busy": busy}
 
 
 # ---- meetings ---------------------------------------------------------------------------------------
