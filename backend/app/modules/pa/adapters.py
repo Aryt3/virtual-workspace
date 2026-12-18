@@ -223,10 +223,12 @@ class ExternalAdapter(BuiltinAdapter):
         if self.absent:
             return None
         item = await self._send(op, params)
-        reply = await _inbox.wait(item["id"], EXTERNAL_TIMEOUT) if item else None
+        # An assistant that only checks every few minutes needs longer; its owner sets that in pa_config.
+        timeout = float((self.user.pa_config or {}).get("reply_timeout_seconds") or EXTERNAL_TIMEOUT)
+        reply = await _inbox.wait(item["id"], timeout) if item else None
         if reply is None:
             self.absent = True
-            await self._note_once(f"{name}'s {self.product} did not answer within {EXTERNAL_TIMEOUT:g} s, so "
+            await self._note_once(f"{name}'s {self.product} did not answer within {timeout:g} s, so "
                                   f"the workspace calendar answers for {name} in this request.")
         return reply
 
