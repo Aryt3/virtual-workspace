@@ -66,7 +66,7 @@ flowchart LR
 - **No terminal.** A non-technical project lead can deploy coding agents, watch them work, answer their
   questions and open the preview from the browser.
 - **Deployable today.** Username and password accounts, invite-only sign-up, per-user revocable tokens stored
-  as hashes, a production Compose file and nginx site. 143 backend tests pass.
+  as hashes, a production Compose file and nginx site. 145 backend tests pass.
 
 ## Grok in the product
 

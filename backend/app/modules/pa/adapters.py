@@ -6,7 +6,13 @@ that their outside assistant watches (`ExternalAdapter`).
 """
 
 import asyncio
+import base64
+import hashlib
+import hmac
+import json
 import logging
+import time
+import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 from datetime import datetime
@@ -160,13 +166,28 @@ class BuiltinAdapter(PAAdapter):
         events.publish(f"user:{self.user.id}", "pa.notification", {"user_id": self.user.id, "text": text})
 
 
+def nudge_headers(key: str, body: str, message_id: str | None = None, timestamp: int | None = None) -> dict:
+    """Headers for the wake-up call. A `whsec_` key is a signing secret (Standard Webhooks, which Grok
+    routines use): the call is signed with it. Any other key is sent as a bearer token."""
+    headers = {"Content-Type": "application/json"}
+    if not key.startswith("whsec_"):
+        return headers | {"Authorization": f"Bearer {key}"}
+    message_id = message_id or f"msg_{uuid.uuid4().hex}"
+    stamp = str(timestamp or int(time.time()))
+    secret = base64.b64decode(key.removeprefix("whsec_"))
+    digest = hmac.new(secret, f"{message_id}.{stamp}.{body}".encode(), hashlib.sha256).digest()
+    signature = base64.b64encode(digest).decode()
+    return headers | {"webhook-id": message_id, "webhook-timestamp": stamp, "webhook-signature": f"v1,{signature}"}
+
+
 async def post_nudge(url: str, key: str, payload: dict) -> None:
     """Tell an assistant that can be woken by webhook to look at its inbox now. Best effort."""
     try:
         if not url.startswith(("https://", "http://")):
             raise ValueError("webhook_url must be an http(s) URL")
+        body = json.dumps(payload, separators=(",", ":"))
         async with httpx.AsyncClient(timeout=NUDGE_TIMEOUT) as client:
-            response = await client.post(url, json=payload, headers={"Authorization": f"Bearer {key}"})
+            response = await client.post(url, content=body, headers=nudge_headers(key, body))
         if response.status_code >= 400:  # a 2xx only means "accepted"; the answer arrives through the inbox
             log.warning("nudge for request %s was refused: HTTP %s", payload.get("request_id"), response.status_code)
     except Exception as exc:  # noqa: BLE001  (a failed nudge must never fail the request)
