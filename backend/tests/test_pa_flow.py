@@ -103,11 +103,14 @@ async def test_decline_falls_through_to_next_slot(client):
     first = await pending_decision(client, users[1])
     assert first["kind"] == "meeting_confirm" and first["options"] == ["confirm", "decline"]
     assert first["context"]["meeting_id"] == meeting["id"] and first["context"]["slot_start"] == at(14).isoformat()
-    assert (await client.get(f"/api/pa/meetings/{meeting['id']}")).json()["status"] == "confirming"
+    # While it is being confirmed, the meeting carries the slot on the table, so calendars can show a hold.
+    held = (await client.get(f"/api/pa/meetings/{meeting['id']}")).json()
+    assert (held["status"], held["slot_start"], held["slot_end"]) == ("confirming", at(14).isoformat(), at(14, 45).isoformat())
     await answer(client, first, "decline")
 
     second = await pending_decision(client, users[1], seen=(first["id"],))
     assert second["context"]["slot_start"] == at(15).isoformat()  # 14:30 overlaps the refused slot, so skipped
+    assert (await client.get(f"/api/pa/meetings/{meeting['id']}")).json()["slot_start"] == at(15).isoformat()
     await answer(client, second, "confirm")
 
     done = await finished(meeting)
@@ -151,6 +154,7 @@ async def test_unanswered_confirmation_counts_as_decline(client, monkeypatch):
     ben = await make_user(client, "Ben", "Europe/London")
     done = await finished(await start_meeting(client, [alice, ben], window_end=at(11).isoformat()))
     assert done["status"] == "failed" and "did not answer in time" in " ".join(e["text"] for e in done["log"])
+    assert done["slot_start"] is None and done["slot_end"] is None  # the hold is gone with the proposal
     assert {d["status"] for d in (await client.get("/api/decisions")).json()} == {"expired"}
 
 

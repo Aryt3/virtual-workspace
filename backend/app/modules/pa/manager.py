@@ -108,6 +108,7 @@ async def _run(req: MeetingRequest, pas: Sequence[PAHandle], io: ManagerIO) -> N
         shortlist = remaining[:OPTIONS_WITH_REMARKS if remarks else OPTIONS]
         choice, message = await _choose(req, shortlist, names, declined, remarks)
         when = fmt_slot(choice.start, choice.end, tz)
+        await io.status("confirming", choice.start, choice.end)  # the slot on the table, for calendars to hold
         span = {"start": choice.start.isoformat(), "end": choice.end.isoformat()}
         await say(ME, EVERYONE, f"Proposal {round_no}: {when}. {message}", "proposal", {"slot": span})
         proposal = Proposal(meeting_id=req.meeting_id, title=req.title, start=choice.start, end=choice.end,
