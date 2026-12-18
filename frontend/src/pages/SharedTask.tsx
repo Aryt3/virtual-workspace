@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
 import { api } from "../api/client";
-import { useUserMap } from "../api/hooks";
+import { keys, useUserMap } from "../api/hooks";
 import type { SharedView } from "../api/types";
 import { QueryState } from "../components/ui";
 import { useLiveStatus } from "../live/useLive";
@@ -20,7 +20,7 @@ export function SharedTaskPage() {
       </header>
       <main className="content">
         {shared.data ? (
-          <SharedBody view={shared.data} />
+          <SharedBody token={token} view={shared.data} />
         ) : (
           <QueryState error={shared.error} loading={shared.isLoading} module="execution" what="shared tasks" />
         )}
@@ -29,14 +29,21 @@ export function SharedTaskPage() {
   );
 }
 
-function SharedBody({ view }: { view: SharedView }) {
+function SharedBody({ token, view }: { token: string; view: SharedView }) {
   const users = useUserMap();
   const { run, tree, log } = useTaskLive(view.task.id, { run: view.run, nodes: view.nodes });
+  // Live `task.updated` events land in the task cache (useTaskLive), so read the task from there.
+  const task =
+    useQuery({
+      queryKey: keys.task(view.task.id),
+      queryFn: () => api.shared(token).then((v) => v.task),
+      initialData: view.task,
+    }).data ?? view.task;
   return (
     <div className="task-page">
-      <TaskHeader task={view.task} users={users} readOnly />
+      <TaskHeader task={task} users={users} readOnly />
       <ExecutionBody
-        task={view.task}
+        task={task}
         run={run.data ?? null}
         nodes={tree.data?.nodes ?? []}
         treeError={null}
