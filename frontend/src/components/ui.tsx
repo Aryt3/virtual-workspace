@@ -250,12 +250,12 @@ export function slot(start: string | null, end: string | null) {
 
 export const EXPERTISE_LABEL = (tag: string) => tag.replace(/_/g, " ");
 
-/** Scroll the nearest scrollable box around `el` to its end, without scrolling the page itself
- *  (scrollIntoView would also move the window and hide the page header). */
+/** Scroll the nearest scroll box around `el` to its end, and nothing further out: scrollIntoView would also
+ *  move the page itself and hide the header, and so would climbing past a list that does not overflow yet. */
 export function scrollToEnd(el: HTMLElement | null) {
   for (let box = el?.parentElement; box && box !== document.body; box = box.parentElement) {
     const oy = getComputedStyle(box).overflowY;
-    if ((oy === "auto" || oy === "scroll") && box.scrollHeight > box.clientHeight) {
+    if (oy === "auto" || oy === "scroll") {
       box.scrollTop = box.scrollHeight;
       return;
     }
