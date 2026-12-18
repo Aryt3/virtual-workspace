@@ -449,7 +449,10 @@ function ChannelView({ channelId, embedded }: { channelId: ID; embedded?: boolea
         {messages.length === 0 && <li className="muted">The manager will open the conversation.</li>}
         <div ref={end} />
       </ol>
-      {c.status === "resolved" && c.summary && <p className="room-summary">{c.summary}</p>}
+      {c.status === "resolved" && c.summary && c.summary !== messages[messages.length - 1]?.text && (
+        // A room opened for one meeting already ends with the manager's summary as a message.
+        <p className="room-summary">{c.summary}</p>
+      )}
       {c.status === "open" && (
         <form
           className="composer room-composer"
