@@ -26,13 +26,18 @@ export function WhoAreYou() {
   const seed = useMutation({
     mutationFn: async () => {
       try {
-        await api.seed();
+        await api.seed(); // board: users, a project and its tasks
       } catch (e) {
         if (!isMissing(e)) throw e;
         for (const u of SAMPLE_TEAM) await api.createUser(u);
       }
+      try {
+        await api.seedCalendars(); // pa: a believable calendar for each of them
+      } catch (e) {
+        if (!isMissing(e)) throw e;
+      }
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.users }),
+    onSuccess: () => qc.invalidateQueries(),
   });
 
   const create = useMutation({

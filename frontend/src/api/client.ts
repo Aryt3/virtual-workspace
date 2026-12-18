@@ -95,6 +95,8 @@ export const api = {
   createUser: (body: UserIn) => request<User>("POST", "/api/users", body),
   patchUser: (id: ID, body: UserPatch) => request<User>("PATCH", `/api/users/${id}`, body),
   seed: () => request<unknown>("POST", "/api/dev/seed"),
+  /** Fake calendars for every user who has none yet (pa module), so PAs have something to answer from. */
+  seedCalendars: () => request<unknown>("POST", "/api/pa/seed", {}),
   decisions: (user_id: ID, status?: string) => request<Decision[]>("GET", `/api/decisions${q({ user_id, status })}`),
   answerDecision: (id: ID, answer: string) => request<Decision>("POST", `/api/decisions/${id}/answer`, { answer }),
 

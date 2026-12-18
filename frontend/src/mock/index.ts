@@ -157,7 +157,7 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
     emit("user.updated", u);
     return out(u);
   }
-  if (path === "/api/dev/seed") return out({ ok: true });
+  if (path === "/api/dev/seed" || path === "/api/pa/seed") return out({ ok: true });
   if (path === "/api/decisions") {
     return out(
       d.decisions.filter(
