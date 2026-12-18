@@ -140,9 +140,8 @@ async def offer_task(task_id: str, user_id: str | None = None, channels: list[st
         task_data = to_dict(task)
         needs = ", ".join(task.required_expertise or []) or "no specific expertise"
         question = (
-            f'Can you take "{task.title}" ({project.name if project else "project"})? Needs: {needs}. '
-            "Reply accept or delegate."
-        )
+            f'Can you take "{task.title}" ({project.name if project else "project"})? Needs: {needs}.'
+        )  # the options are shown as buttons in the app and as a numbered list by the phone channel
     publish_task("task.updated", task_data, [previous_offeree])
     decision = await ask_user(
         user.id, "task_offer", question, ["accept", "delegate"], {"task_id": task_id}, channels
