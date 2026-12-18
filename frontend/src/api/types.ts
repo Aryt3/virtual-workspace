@@ -1,0 +1,250 @@
+// Mirrors docs/CONTRACT.md and backend/app/core/models.py. Keep field names identical to the API.
+// Timestamps are ISO strings (core `to_dict` calls isoformat()).
+
+export type ID = string;
+export type ISODate = string;
+
+// ---- core tables -------------------------------------------------------
+
+export type PaKind = "builtin" | "dots" | "grok";
+
+export interface User {
+  id: ID;
+  name: string;
+  email: string;
+  expertise: string[];
+  phone_number: string | null;
+  timezone: string;
+  work_start: string; // "HH:MM" local
+  work_end: string;
+  pa_kind: PaKind;
+  pa_config: Record<string, unknown>;
+  created_at: ISODate;
+}
+
+export interface UserIn {
+  name: string;
+  email: string;
+  expertise?: string[];
+  phone_number?: string | null;
+  timezone?: string;
+  work_start?: string;
+  work_end?: string;
+  pa_kind?: PaKind;
+  pa_config?: Record<string, unknown>;
+}
+
+export type UserPatch = Partial<Omit<UserIn, "email">>;
+
+export interface Project {
+  id: ID;
+  name: string;
+  client: string;
+  description: string;
+  repo_url: string | null;
+  created_at: ISODate;
+}
+
+export const TASK_STATUSES = ["backlog", "todo", "in_progress", "review", "done"] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+export interface Task {
+  id: ID;
+  project_id: ID;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  position: number;
+  assignee_id: ID | null;
+  offered_to_id: ID | null;
+  required_expertise: string[];
+  created_at: ISODate;
+  updated_at: ISODate;
+}
+
+export interface TaskPatch {
+  title?: string;
+  description?: string;
+  status?: TaskStatus;
+  position?: number;
+  assignee_id?: ID | null;
+  required_expertise?: string[];
+}
+
+export const NODE_STATUSES = ["pending", "running", "waiting", "done", "failed", "stopped"] as const;
+export type NodeStatus = (typeof NODE_STATUSES)[number];
+export type NodeSource = "platform" | "docker" | "pa" | "dots" | "grok" | "external";
+
+export interface AgentNode {
+  id: ID;
+  project_id: ID | null;
+  task_id: ID | null;
+  parent_id: ID | null;
+  owner_user_id: ID | null;
+  source: NodeSource | string;
+  external_id: string | null;
+  name: string;
+  role: string;
+  goal: string;
+  summary: string;
+  status: NodeStatus;
+  meta: Record<string, unknown>;
+  created_at: ISODate;
+  updated_at: ISODate;
+  depth?: number; // present on GET /api/tasks/{id}/tree
+}
+
+export type DecisionKind = "task_offer" | "meeting_confirm" | "agent_blocked" | string;
+export type DecisionStatus = "pending" | "answered" | "expired";
+
+export interface Decision {
+  id: ID;
+  user_id: ID;
+  kind: DecisionKind;
+  question: string;
+  options: string[]; // empty = free text
+  context: Record<string, unknown> & { task_id?: ID; meeting_id?: ID; run_id?: ID; node_id?: ID };
+  status: DecisionStatus;
+  answer: string | null;
+  answered_via: string | null;
+  created_at: ISODate;
+  answered_at: ISODate | null;
+}
+
+// ---- execution module ---------------------------------------------------
+
+export type RunStatus = "starting" | "running" | "waiting" | "paused" | "done" | "failed" | "stopped";
+
+export interface Run {
+  id: ID;
+  task_id: ID;
+  user_id: ID;
+  status: RunStatus;
+  preview_url: string | null;
+  root_node_id: ID | null;
+  created_at: ISODate;
+}
+
+export interface RunLogEntry {
+  seq: number;
+  node_id: ID | null;
+  kind: string;
+  text: string;
+  at: ISODate;
+  run_id?: ID; // assumed present on live `run.log` events
+}
+
+export interface TreeResponse {
+  nodes: AgentNode[];
+}
+
+export interface SharedView {
+  task: Task;
+  run: Run | null;
+  nodes: AgentNode[];
+}
+
+// ---- pa module ----------------------------------------------------------
+
+export type MeetingStatus = "collecting" | "confirming" | "scheduled" | "failed";
+export type MeetingMode = "brokered" | "channel";
+
+export interface MeetingLogEntry {
+  from: string;
+  to: string;
+  text: string;
+  at: ISODate;
+}
+
+export interface Meeting {
+  id: ID;
+  title: string;
+  status: MeetingStatus;
+  slot_start: ISODate | null;
+  slot_end: ISODate | null;
+  participant_ids: ID[];
+  log: MeetingLogEntry[];
+  mode?: MeetingMode;
+  channel_id?: ID | null;
+  project_id?: ID | null;
+}
+
+export interface MeetingIn {
+  title: string;
+  duration_minutes: number;
+  participant_ids: ID[];
+  window_start: ISODate;
+  window_end: ISODate;
+  project_id?: ID;
+  mode?: MeetingMode;
+}
+
+export interface MemoryEntry {
+  id: ID;
+  kind: string;
+  text: string;
+  created_at: ISODate;
+}
+
+export interface PaChatReply {
+  // The contract does not pin the response shape; the client normalises to `reply`.
+  reply: string;
+  meeting?: Meeting | null;
+}
+
+export type ChannelStatus = "open" | "resolved";
+export type ChannelSpeaker = "manager" | "pa" | "human";
+
+export interface ChannelMessage {
+  id: ID;
+  from_kind: ChannelSpeaker;
+  from_user_id: ID | null; // for "pa": whose PA is speaking
+  text: string;
+  at: ISODate;
+  channel_id?: ID; // set on `channel.message` events
+}
+
+export interface Channel {
+  id: ID;
+  title: string;
+  topic: string;
+  status: ChannelStatus;
+  participant_ids: ID[];
+  project_id: ID | null;
+  messages: ChannelMessage[];
+}
+
+export interface ChannelIn {
+  title: string;
+  topic: string;
+  participant_ids: ID[];
+  project_id?: ID;
+}
+
+// ---- phone module -------------------------------------------------------
+
+export interface PhoneStatus {
+  number: string | null;
+  agent_id: string | null;
+  spent_today_usd: number;
+  daily_cap_usd: number;
+  enabled: boolean;
+}
+
+// ---- live events --------------------------------------------------------
+
+export type Topic = "global" | `project:${string}` | `task:${string}` | `user:${string}`;
+
+export type LiveEvent =
+  | { type: "task.created" | "task.updated" | "task.deleted"; topic: string; data: Task }
+  | { type: "project.created"; topic: string; data: Project }
+  | { type: "agent_node.upserted"; topic: string; data: AgentNode }
+  | { type: "decision.requested" | "decision.answered"; topic: string; data: Decision }
+  | { type: "run.updated"; topic: string; data: Run }
+  | { type: "run.log"; topic: string; data: RunLogEntry }
+  | { type: "meeting.updated"; topic: string; data: Meeting }
+  | { type: "channel.message"; topic: string; data: ChannelMessage & { channel_id: ID } }
+  | { type: "channel.updated"; topic: string; data: Channel }
+  | { type: "user.created" | "user.updated"; topic: string; data: User };
+
+export type LiveEventType = LiveEvent["type"];
