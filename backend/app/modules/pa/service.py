@@ -137,27 +137,34 @@ class ChannelIO(MeetingIO):
 class PAAgent:
     """A participant's PA as the temporary manager sees it (`types.PAHandle`), kept visible in the agent tree."""
 
-    def __init__(self, user: User, meeting: dict, parent_node_id: str):
-        self.user, self.meeting, self.parent_node_id = user, meeting, parent_node_id
+    def __init__(self, user: User, meeting: dict, parent_node_id: str, io: MeetingIO | None = None):
+        self.user, self.meeting, self.parent_node_id, self.io = user, meeting, parent_node_id, io
         self.user_id, self.name, self.label = user.id, user.name, f"{user.name}'s PA"
-        self.adapter = adapter_for(user, self._report)
+        self.adapter = adapter_for(user, self._report, self._note)
         self.node_id: str | None = None
         self.finished = False
 
     async def start(self) -> None:
+        # A connected outside assistant shows in the tree under its own source (dots, grok).
+        external = self.adapter.kind != "builtin" and not self.adapter.stub
         node = await upsert_node(
-            source="pa", external_id=f"meeting:{self.meeting['id']}:pa:{self.user_id}",
+            source=self.adapter.kind if external else "pa", external_id=f"meeting:{self.meeting['id']}:pa:{self.user_id}",
             parent_id=self.parent_node_id, project_id=self.meeting["project_id"], owner_user_id=self.user_id,
             name=self.label, role=f"personal assistant ({self.adapter.kind})",
             goal=f"Speak for {self.name} while \"{self.meeting['title']}\" is scheduled, sharing free time only.",
             summary="Waiting for the manager's request", status="pending",
             meta={"pa_kind": self.adapter.kind, "stub": self.adapter.stub, "meeting_id": self.meeting["id"]},
         )
-        self.node_id = node["id"]
+        self.node_id = self.adapter.node_id = node["id"]
 
     async def _report(self, status: str, summary: str) -> None:
         if self.node_id:
             await upsert_node(self.node_id, status=status, summary=summary)
+
+    async def _note(self, text: str) -> None:
+        """Something about this PA that belongs in the meeting log (e.g. its outside assistant was away)."""
+        if self.io:
+            await self.io.log(self.label, manager.ME, text, "note")
 
     async def get_availability(self, request: AvailabilityRequest) -> AvailabilityReply:
         await self._report("running", f"Checking {self.name}'s calendar")
@@ -197,6 +204,10 @@ class ChannelPA(PAAgent):
 
     async def _say(self, text: str) -> None:
         await channels.post(self.meeting["channel_id"], "pa", self.user_id, text)
+
+    async def _note(self, text: str) -> None:
+        await super()._note(text)
+        await self._say(text)
 
     async def get_availability(self, request: AvailabilityRequest) -> AvailabilityReply:
         reply = await super().get_availability(request)
@@ -289,7 +300,7 @@ async def _run_meeting(meeting_id: str) -> None:
         io = ChannelIO(meeting, node["id"], names) if in_channel else MeetingIO(meeting, node["id"])
         await io._update(manager_node_id=node["id"])
         handle = ChannelPA if in_channel else PAAgent
-        pas = [handle(users[uid], meeting, node["id"]) for uid in meeting["participant_ids"]]
+        pas = [handle(users[uid], meeting, node["id"], io) for uid in meeting["participant_ids"]]
         for pa in pas:
             await pa.start()
         request = MeetingRequest(

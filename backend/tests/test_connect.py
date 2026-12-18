@@ -5,6 +5,7 @@ import asyncio
 import json
 import time
 
+import pytest
 from sqlalchemy import select
 from test_pa_support import (  # noqa: F401  (client and offline are fixtures)
     at,
@@ -16,6 +17,16 @@ from test_pa_support import (  # noqa: F401  (client and offline are fixtures)
     start_meeting,
     trio,
 )
+
+
+@pytest.fixture(autouse=True)
+def quick(monkeypatch):
+    """An absent assistant is given up on after 0.4 s instead of a minute."""
+    from app.modules.connect import inbox
+    from app.modules.pa import adapters
+
+    monkeypatch.setattr(adapters, "EXTERNAL_TIMEOUT", 0.4)
+    monkeypatch.setattr(inbox, "TICK", 0.05)
 
 
 async def connect(client, user: dict, kind: str | None = None, **config) -> dict:
@@ -34,6 +45,40 @@ async def user_row(user: dict):
 
     async with SessionLocal() as session:
         return await session.get(User, user["id"])
+
+
+class ExternalPA:
+    """A stand-in for a dot: watches one inbox over HTTP and answers from a fixed list of free time."""
+
+    def __init__(self, client, headers: dict, free: list[tuple], accept: bool = True):
+        self.client, self.headers, self.free, self.accept = client, headers, free, accept
+        self.seen: list[dict] = []
+        self.task = asyncio.create_task(self.run())
+
+    async def run(self) -> None:
+        after = 0
+        while True:
+            res = await self.client.get("/api/connect/inbox", params={"after": after, "wait": 1},
+                                        headers=self.headers)
+            assert res.status_code == 200, res.text
+            for item in res.json():
+                after = max(after, item["seq"])
+                self.seen.append(item)
+                body = {
+                    "get_availability": {"free": [{"start": s.isoformat(), "end": e.isoformat()}
+                                                  for s, e in self.free]},
+                    "propose": {"status": "accepted" if self.accept else "declined"},
+                    "confirm": {"written": True},
+                }.get(item["op"])
+                if body:
+                    res = await self.client.post(f"/api/connect/inbox/{item['id']}/reply", json=body,
+                                                 headers=self.headers)
+                    assert res.status_code == 200, res.text
+
+    async def stop(self) -> list[str]:
+        self.task.cancel()
+        await asyncio.gather(self.task, return_exceptions=True)
+        return [item["op"] for item in self.seen]
 
 
 async def enqueue_availability(user: dict) -> dict:
@@ -152,3 +197,90 @@ async def test_availability_reply_takes_free_intervals_and_nothing_else(client):
         assert model.model_config["extra"] == "forbid"
     assert set(schemas.FreeInterval.model_fields) == {"start", "end"}
     assert set(schemas.AvailabilityReply.model_fields) == {"free"}
+
+
+# ---- meetings ---------------------------------------------------------------------------------------
+
+
+async def test_brokered_meeting_with_builtin_dots_and_silent_grok(client, monkeypatch):
+    """Alice: built-in PA. Ben: a dot that answers over HTTP. Chloe: a Grok Bot that never shows up."""
+    from app.core.db import SessionLocal
+    from app.core.models import AgentNode
+    from app.modules.pa import adapters
+
+    nudges = []
+
+    async def nudge(url, key, payload):
+        nudges.append((url, key, payload))
+
+    monkeypatch.setattr(adapters, "post_nudge", nudge)
+    alice, ben, chloe = users = await trio(client)
+    ben_pa = await connect(client, ben, "dots")
+    await connect(client, chloe, "grok", webhook_url="https://grok.example/hook", webhook_key="k-123")
+    # In the workspace Ben looks free all day; only his dot knows he is not free before 15:00 UTC.
+    dot = ExternalPA(client, ben_pa, free=[(at(15), at(16, 30))])
+
+    meeting = await start_meeting(client, users)
+    done = await finished(meeting)
+    await asyncio.sleep(0.1)  # let the dot read the closing notice
+    seen = await dot.stop()
+
+    assert done["status"] == "scheduled"
+    assert (done["slot_start"], done["slot_end"]) == (at(15).isoformat(), at(15, 45).isoformat())
+    assert seen == ["get_availability", "propose", "confirm", "notify"]
+    availability = dot.seen[0]["params"]
+    assert availability["meeting_id"] == meeting["id"] and availability["duration_minutes"] == 45
+    assert dot.seen[1]["params"]["title"] == "Prep meeting" and dot.seen[1]["params"]["organizer"] == "Alice"
+
+    log = [(e["from"], e["kind"], e["text"]) for e in done["log"]]
+    notes = [text for sender, kind, text in log if kind == "note"]
+    missed = "Chloe's Grok Bot did not answer within 0.4 s, so the workspace calendar answers for Chloe in this request."
+    assert notes == [missed] and ("Chloe's PA", "note", missed) in log
+    assert ("Ben's PA", "availability", "Ben is free: Mon 11 Jan 16:00–17:30 CET.") in log
+    assert {kind for _, kind, _ in log} >= {"request", "availability", "proposal", "reply", "confirm", "summary"}
+    for user in users:  # the workspace's own calendars all hold the meeting, whoever answered
+        assert [e["start"] for e in await calendar(client, user)] == [at(15).isoformat()]
+
+    # Chloe's Grok Bot was nudged for everything that was queued for it.
+    assert [(url, key, payload["op"]) for url, key, payload in nudges] == [
+        ("https://grok.example/hook", "k-123", "get_availability"), ("https://grok.example/hook", "k-123", "confirm"),
+        ("https://grok.example/hook", "k-123", "notify")]
+    assert all(set(payload) == {"request_id", "op"} for _, _, payload in nudges)
+    # What Chloe's bot missed is no longer asked for; the booking and the notice still wait for it.
+    chloe_pa = {"Authorization": (await connect(client, chloe))["Authorization"]}
+    assert [i["op"] for i in (await client.get("/api/connect/inbox", headers=chloe_pa)).json()] == ["confirm", "notify"]
+
+    async with SessionLocal() as session:
+        nodes = [n for n in (await session.scalars(select(AgentNode))).all()
+                 if (n.meta or {}).get("meeting_id") == meeting["id"]]
+    by_owner = {n.owner_user_id: n for n in nodes if n.parent_id}
+    assert {uid: n.source for uid, n in by_owner.items()} == {alice["id"]: "pa", ben["id"]: "dots",
+                                                              chloe["id"]: "grok"}
+    assert all(n.status == "done" for n in by_owner.values()) and not by_owner[ben["id"]].meta["stub"]
+
+
+async def test_a_failing_nudge_is_logged_and_never_raises(caplog):
+    from app.modules.pa import adapters
+
+    await adapters.post_nudge("http://127.0.0.1:1/hook", "k", {"request_id": "r1", "op": "propose"})  # refused
+    await adapters.post_nudge("file:///etc/passwd", "k", {"request_id": "r2", "op": "propose"})  # not http(s)
+    assert [r.levelname for r in caplog.records if "nudge" in r.message] == ["WARNING", "WARNING"]
+
+
+async def test_dot_can_decline_and_the_meeting_moves_on(client):
+    alice, ben, _ = await trio(client)
+    dot = ExternalPA(client, await connect(client, ben, "dots"), free=[(at(9), at(17))], accept=False)
+    done = await finished(await start_meeting(client, [alice, ben], window_end=at(10).isoformat()))
+    await dot.stop()
+    assert done["status"] == "failed" and "Ben is not free at that time any more." in [e["text"] for e in done["log"]]
+    assert await calendar(client, ben) == []
+
+
+async def test_external_pa_without_a_token_answers_locally_at_once(client):
+    alice, ben, _ = await trio(client)
+    await client.patch(f"/api/users/{ben['id']}", json={"pa_kind": "dots"})
+    started = time.monotonic()
+    done = await finished(await start_meeting(client, [alice, ben]))
+    assert done["status"] == "scheduled" and time.monotonic() - started < 0.4  # nobody was waited for
+    assert [e["text"] for e in done["log"] if e["kind"] == "note"] == [
+        "Ben has no dot connected yet, so the workspace calendar answers for Ben."]

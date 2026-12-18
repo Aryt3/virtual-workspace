@@ -14,11 +14,16 @@ This module is the transport behind the pa module's `dots` and `grok` adapters, 
 (and reuses the execution module's ingest logic); see docs/CONTRACT.md.
 """
 
-from . import auth
+from app.modules.pa import adapters as _pa_adapters
+
+from . import auth, inbox
 from . import models as _models  # noqa: F401  (registers the module's tables)
 from .routes import router
 
 __all__ = ["router", "startup"]
+
+_pa_adapters.set_external_inbox(inbox)
+
 
 async def startup() -> None:
     await auth.load()

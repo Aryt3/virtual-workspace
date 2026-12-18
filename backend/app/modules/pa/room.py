@@ -171,7 +171,10 @@ async def check_availability(channel: dict, users: dict[str, User], start: datet
                                   duration_minutes=minutes)
     availability = {}
     for uid in channel["participant_ids"]:
-        reply = await adapter_for(users[uid]).get_availability(request)
+        async def note(text: str, uid: str = uid) -> None:  # e.g. an outside assistant that is away
+            await channels.post(channel["id"], "pa", uid, text)
+
+        reply = await adapter_for(users[uid], note=note).get_availability(request)
         availability[uid] = reply.slots
         await channels.post(channel["id"], "pa", uid, availability_text(users[uid].name, reply.slots, tz))
     options = slots.candidates(availability, minutes)
