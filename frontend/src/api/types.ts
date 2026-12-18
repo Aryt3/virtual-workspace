@@ -11,6 +11,7 @@ export type PaKind = "builtin" | "dots" | "grok";
 export interface User {
   id: ID;
   name: string;
+  username?: string | null; // accounts created before sign-up existed have none
   email: string;
   expertise: string[];
   phone_number: string | null;
@@ -34,7 +35,23 @@ export interface UserIn {
   pa_config?: Record<string, unknown>;
 }
 
+// `pa_config.reply_timeout_seconds`: how long an outside assistant (dots/grok) may take before the workspace
+// answers for its owner (default 60).
+
 export type UserPatch = Partial<Omit<UserIn, "email">>;
+
+// ---- auth -----------------------------------------------------------------
+
+export interface AuthConfig {
+  dev_mode: boolean;
+  demo_users: { id: ID; name: string; expertise: string[] }[]; // dev mode only: one-click login
+  min_password: number;
+}
+
+export interface AuthResult {
+  token: string;
+  user: User;
+}
 
 export interface Project {
   id: ID;
@@ -154,6 +171,7 @@ export interface SharedView {
   task: Task;
   run: Run | null;
   nodes: AgentNode[];
+  people?: { id: ID; name: string }[]; // names only: an outsider gets no emails or phone numbers
 }
 
 // ---- pa module ----------------------------------------------------------
@@ -202,6 +220,13 @@ export interface MeetingIn {
   window_end: ISODate;
   project_id?: ID;
   mode?: MeetingMode;
+}
+
+/** GET /api/pa/availability: busy ranges per person, nothing else. */
+export interface Availability {
+  start: ISODate;
+  end: ISODate;
+  busy: Record<ID, { start: ISODate; end: ISODate }[]>;
 }
 
 export interface MemoryEntry {

@@ -1,6 +1,9 @@
-import { mockEnabled, mockRequest } from "../mock";
+import { mockEnabled, mockRequest } from "@/mock";
 import type {
   AgentNode,
+  AuthConfig,
+  AuthResult,
+  Availability,
   Candidate,
   Channel,
   ChannelIn,
@@ -27,14 +30,24 @@ import type {
 
 export const API_URL: string = (import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:8000";
 
-const USER_KEY = "workbench.userId";
+// ---- session token -------------------------------------------------------
+// One login token per browser, in localStorage. `session.tsx` is the only writer; this module reads it for
+// every request and tells subscribers (the session and the live stream) when it changes.
 
-export function getUserId(): string | null {
-  return localStorage.getItem(USER_KEY);
+const TOKEN_KEY = "vw.token";
+const tokenListeners = new Set<() => void>();
+
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
 }
-export function setUserId(id: string | null): void {
-  if (id) localStorage.setItem(USER_KEY, id);
-  else localStorage.removeItem(USER_KEY);
+export function setToken(token: string | null): void {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+  tokenListeners.forEach((l) => l());
+}
+export function onTokenChange(listener: () => void): () => void {
+  tokenListeners.add(listener);
+  return () => tokenListeners.delete(listener);
 }
 
 export class ApiError extends Error {
@@ -57,8 +70,8 @@ type Method = "GET" | "POST" | "PATCH" | "DELETE";
 export async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
   if (mockEnabled()) return mockRequest<T>(method, path, body);
   const headers: Record<string, string> = {};
-  const uid = getUserId();
-  if (uid) headers["X-User-Id"] = uid;
+  const token = getToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   let res: Response;
   try {
@@ -74,6 +87,10 @@ export async function request<T>(method: Method, path: string, body?: unknown): 
     } catch {
       /* not json */
     }
+    // An expired or revoked session: drop the token, which sends the user to the sign-in page.
+    // Signing in answers 401 for a wrong password; that is not a dead session.
+    const credentialCheck = path === "/api/auth/login" || path === "/api/auth/password";
+    if (res.status === 401 && token && !credentialCheck && getToken() === token) setToken(null);
     throw new ApiError(res.status, detail, path);
   }
   if (res.status === 204) return undefined as T;
@@ -91,6 +108,17 @@ const q = (params: Record<string, string | number | boolean | undefined | null>)
 // ---- endpoints, grouped by module, exactly as in docs/CONTRACT.md -------
 
 export const api = {
+  // auth
+  authConfig: () => request<AuthConfig>("GET", "/api/auth/config"),
+  signup: (body: { username: string; password: string; name: string; email?: string }) =>
+    request<AuthResult>("POST", "/api/auth/signup", body),
+  login: (body: { username: string; password: string }) => request<AuthResult>("POST", "/api/auth/login", body),
+  devLogin: (user_id: ID) => request<AuthResult>("POST", "/api/auth/dev-login", { user_id }),
+  me: () => request<User>("GET", "/api/auth/me"),
+  changePassword: (body: { current_password: string; new_password: string }) =>
+    request<{ token: string }>("POST", "/api/auth/password", body),
+  logout: () => request<unknown>("POST", "/api/auth/logout"),
+
   // core
   users: () => request<User[]>("GET", "/api/users"),
   createUser: (body: UserIn) => request<User>("POST", "/api/users", body),
@@ -122,7 +150,7 @@ export const api = {
 
   // execution
   deploy: (taskId: ID) => request<Run>("POST", `/api/tasks/${taskId}/deploy`),
-  runs: (user_id: ID, active = true) => request<Run[]>("GET", `/api/runs${q({ user_id, active })}`),
+  runs: (user_id: ID | undefined, active = true) => request<Run[]>("GET", `/api/runs${q({ user_id, active })}`),
   run: (id: ID) => request<Run>("GET", `/api/runs/${id}`),
   taskRun: (taskId: ID) => request<Run>("GET", `/api/tasks/${taskId}/run`),
   runAction: (id: ID, action: "pause" | "resume" | "stop") => request<Run>("POST", `/api/runs/${id}/${action}`),
@@ -130,7 +158,11 @@ export const api = {
   runLog: (id: ID, after?: number) => request<RunLogEntry[]>("GET", `/api/runs/${id}/log${q({ after })}`),
   tree: (taskId: ID, depth?: number) => request<TreeResponse>("GET", `/api/tasks/${taskId}/tree${q({ depth })}`),
   share: (taskId: ID) => request<{ token: string }>("POST", `/api/tasks/${taskId}/share`),
+  // A share link reads only these three: they need no login, the token is the access.
   shared: (token: string) => request<SharedView>("GET", `/api/shared/${token}`),
+  sharedLog: (token: string, after?: number) =>
+    request<RunLogEntry[]>("GET", `/api/shared/${token}/log${q({ after })}`),
+  sharedEventsUrl: (token: string) => `${API_URL}/api/shared/${token}/events`,
 
   // pa
   meetings: (project_id?: ID) => request<Meeting[]>("GET", `/api/pa/meetings${q({ project_id })}`),
@@ -138,6 +170,9 @@ export const api = {
   requestMeeting: (body: MeetingIn) => request<Meeting>("POST", "/api/pa/meetings", body),
   paChat: (message: string, project_id?: ID) =>
     request<PaChatReply>("POST", "/api/pa/chat", { message, project_id }),
+  /** Busy time only, never event details: what the team calendar may show about colleagues. */
+  availability: (user_ids: ID[], start: string, end: string) =>
+    request<Availability>("GET", `/api/pa/availability${q({ user_ids: user_ids.join(","), start, end })}`),
   memory: (projectId: ID) => request<MemoryEntry[]>("GET", `/api/projects/${projectId}/memory`),
   channels: (params: { project_id?: ID; user_id?: ID }) => request<Channel[]>("GET", `/api/pa/channels${q(params)}`),
   channel: (id: ID) => request<Channel>("GET", `/api/pa/channels/${id}`),
@@ -151,3 +186,10 @@ export const api = {
 };
 
 export type { AgentNode };
+
+// Until the sign-in pages replace the picker (next commit).
+export const getUserId = (): string | null => localStorage.getItem("workbench.userId");
+export function setUserId(id: string | null): void {
+  if (id) localStorage.setItem("workbench.userId", id);
+  else localStorage.removeItem("workbench.userId");
+}

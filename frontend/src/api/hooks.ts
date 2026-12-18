@@ -1,7 +1,7 @@
-import { QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { api, isMissing } from "./client";
-import type { ID, Task, User } from "./types";
+import type { Decision, ID, Run, Task, User } from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -15,6 +15,9 @@ export const queryClient = new QueryClient({
 });
 
 export const keys = {
+  me: ["me"] as const,
+  authConfig: ["authConfig"] as const,
+  projectRuns: ["runs", "all"] as const,
   users: ["users"] as const,
   projects: ["projects"] as const,
   tasks: (pid: ID) => ["tasks", pid] as const,
@@ -81,4 +84,39 @@ export function useApplyTask() {
 
 export function sortByPosition(a: Task, b: Task) {
   return a.position - b.position || a.created_at.localeCompare(b.created_at);
+}
+
+// ---- inbox and runs ------------------------------------------------------------
+// The shell keeps these caches live (shell/useShellLive.ts); pages only read them.
+
+/** My pending decisions, newest first. */
+export function useInbox(userId: ID) {
+  return useQuery({ queryKey: keys.inbox(userId), queryFn: () => api.decisions(userId, "pending") });
+}
+
+/** Answer a decision. It leaves the inbox at once and comes back if the request fails. */
+export function useAnswerDecision(decision: Decision) {
+  const qc = useQueryClient();
+  const key = keys.inbox(decision.user_id);
+  return useMutation({
+    mutationFn: (answer: string) => api.answerDecision(decision.id, answer),
+    onMutate: () => {
+      const prev = qc.getQueryData<Decision[]>(key);
+      qc.setQueryData<Decision[]>(key, (l = []) => l.filter((x) => x.id !== decision.id));
+      return prev;
+    },
+    onError: (_e, _a, prev) => qc.setQueryData(key, prev),
+  });
+}
+
+export const isActiveRun = (r: Pick<Run, "status"> | null | undefined) =>
+  !!r && !["done", "failed", "stopped"].includes(r.status);
+
+/** Every active run, across users. */
+export function useActiveRuns() {
+  return useQuery({ queryKey: keys.projectRuns, queryFn: () => api.runs(undefined, true) });
+}
+
+export function firstName(u: Pick<User, "name"> | null | undefined) {
+  return u?.name.split(" ")[0] ?? "Someone";
 }

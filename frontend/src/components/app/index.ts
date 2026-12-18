@@ -1,0 +1,11 @@
+// The shared building blocks. Screens import from "@/components/app" and do not re-implement any of these.
+export { DecisionActions, DecisionContextLink, decisionContext, decisionKind } from "./decision-actions";
+export { DecisionToast, DecisionToaster } from "./decision-toaster";
+export { EmptyState } from "./empty-state";
+export { PageActions, useBreadcrumb, type Crumb } from "./page-chrome";
+export { PageHeader } from "./page-header";
+export { SourceIcon, sourceLabel } from "./source-icon";
+export { NeedsYouBadge, StatusBadge, StatusDot, nodeStatus, statusInfo, type StatusTone } from "./status";
+export { UserAvatar, UserAvatarGroup, UserLabel, initials, userHue } from "./user-avatar";
+export * from "@/lib/time";
+export { ChoiceCards, TagInput, TimeSelect, TimeZoneSelect, type ChoiceCardOption } from "./form-controls";
