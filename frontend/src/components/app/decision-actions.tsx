@@ -1,5 +1,5 @@
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Bot, CalendarClock, ChevronsUpDown, CircleHelp, ClipboardList, type LucideIcon } from "lucide-react";
+import { ArrowRight, Bot, CalendarClock, Check, ChevronsUpDown, CircleHelp, ClipboardList, X, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -87,6 +87,20 @@ const OPTION_LABEL: Record<string, string> = {
 };
 const optionLabel = (o: string) => OPTION_LABEL[o] ?? o.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
+// Options can be arbitrary agent suggestions. Only mark explicit positive/negative actions.
+function optionIntent(option: string) {
+  const value = option.trim().toLowerCase();
+  if (["accept", "confirm", "approve", "allow", "yes"].includes(value)) return "positive";
+  if (["decline", "reject", "deny", "no"].includes(value)) return "negative";
+  return "neutral";
+}
+
+export function responseType({ options }: Decision) {
+  if (!options.length) return "Written reply";
+  const intents = options.map(optionIntent);
+  return intents.length === 2 && intents.includes("positive") && intents.includes("negative") ? "Approval" : "Choice";
+}
+
 interface DecisionActionsProps {
   decision: Decision;
   /** "sm" (28px controls) in toasts, cards and popovers; "default" (32px) in the inbox detail. */
@@ -95,6 +109,7 @@ interface DecisionActionsProps {
   onAnswered?: (answer: string) => void;
   /** Set by the live toast for its own copy, which must not count as "already on screen". */
   floating?: boolean;
+  optionIcons?: boolean;
   className?: string;
 }
 
@@ -103,10 +118,11 @@ interface DecisionActionsProps {
  * its options as buttons, "Delegate" as a combobox with the best match first, or a free-text field when the
  * decision has no options. Answers are optimistic: the decision leaves the inbox at once and returns on failure.
  */
-export function DecisionActions({ decision, size = "sm", onAnswered, floating = false, className }: DecisionActionsProps) {
+export function DecisionActions({ decision, size = "sm", onAnswered, floating = false, optionIcons, className }: DecisionActionsProps) {
   useOnScreen(decision.id, !floating);
   const qc = useQueryClient();
   const answer = useAnswerDecision(decision);
+  const approval = optionIcons && responseType(decision) === "Approval";
   const draftKey = ["decisionDraft", decision.user_id, decision.id];
   const send = (a: string) => {
     if (answer.isPending) return;
@@ -122,16 +138,26 @@ export function DecisionActions({ decision, size = "sm", onAnswered, floating = 
   return (
     <div data-slot="decision-actions" className={cn("flex flex-col gap-2", className)}>
       {decision.options.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2">
-          {decision.options.map((o, i) =>
-            o === "delegate" ? (
-              <DelegatePicker key={o} decision={decision} size={size} disabled={answer.isPending} onPick={send} />
-            ) : (
-              <Button key={o} size={size} variant={i === 0 ? "default" : "outline"} disabled={answer.isPending} onClick={() => send(o)}>
+        <div className={cn("flex flex-wrap items-center gap-2", optionIcons && "[&>button]:min-h-9")}>
+          {decision.options.map((o, i) => {
+            if (o === "delegate") return <DelegatePicker key={o} decision={decision} size={size} disabled={answer.isPending} onPick={send} />;
+            const intent = optionIcons ? optionIntent(o) : "neutral";
+            const Icon = intent === "positive" ? Check : intent === "negative" ? X : null;
+            const primary = approval ? intent === "positive" : i === 0 && intent !== "negative";
+            return (
+              <Button
+                key={o}
+                size={size}
+                variant={primary ? "default" : "outline"}
+                className={optionIcons ? "h-auto max-w-full py-2 text-left wrap-anywhere whitespace-normal" : undefined}
+                disabled={answer.isPending}
+                onClick={() => send(o)}
+              >
+                {Icon && <Icon aria-hidden />}
                 {optionLabel(o)}
               </Button>
-            ),
-          )}
+            );
+          })}
         </div>
       ) : (
         <Reply key={decision.id} draftKey={draftKey} size={size} pending={answer.isPending} send={send} />

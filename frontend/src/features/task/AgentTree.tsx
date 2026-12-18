@@ -331,7 +331,7 @@ function TreeCanvas({ tree, nodes, selectedId, onSelect, highlight, onHighlight,
                           onClick={() => jump(agents)}
                           className={cn(
                             "flex h-7 items-center gap-1.5 rounded-md px-2 text-13 whitespace-nowrap outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                            attention && "bg-status-attention-subtle text-status-attention-text hover:bg-status-attention-border/60",
+                            label === "Needs you" ? "needs-you-marker hover:brightness-95" : attention && "bg-status-attention-subtle text-status-attention-text hover:bg-status-attention-border/60",
                             status === "failed" && "text-status-failed hover:bg-status-failed-subtle",
                           )}
                         >
@@ -428,6 +428,7 @@ const AgentCard = memo(function AgentCard({ id, data }: NodeProps<CardNode>) {
   );
   const compact = density === "map" || density === "compact";
   const status = nodeStatus(agent);
+  const mine = needs === "Needs you";
   const now = nowLine(agent);
   const quiet = status === "done" || status === "stopped";
 
@@ -456,6 +457,7 @@ const AgentCard = memo(function AgentCard({ id, data }: NodeProps<CardNode>) {
             className={cn(
               "flex size-full cursor-pointer flex-col justify-center gap-1.5 rounded-lg border bg-background px-3 text-left outline-none transition-[background-color,border-color,box-shadow] focus-visible:ring-[3px] focus-visible:ring-ring/50",
               CARD_TONE[status] ?? "border-border-strong/85 hover:border-status-pending",
+              mine && "border-status-attention",
               traced && !selected && "border-brand/60 ring-2 ring-brand/10",
               selected && "border-brand ring-[3px] ring-brand/15 hover:border-brand",
             )}
@@ -486,6 +488,7 @@ const AgentCard = memo(function AgentCard({ id, data }: NodeProps<CardNode>) {
                   density === "brief" && "mr-1 scale-125",
                   compact && "mr-2 scale-150",
                   density === "map" && "mr-4 scale-200",
+                  mine && "needs-you-marker question-indicator rounded-full",
                 )} />
               )}
             </div>
@@ -532,8 +535,9 @@ const AgentCard = memo(function AgentCard({ id, data }: NodeProps<CardNode>) {
           "pointer-events-none absolute -top-2.5 right-2.5 flex max-w-[90%] items-center gap-1 rounded-md border px-1.5 font-medium",
           density === "full" ? "type-meta h-5" : density === "medium" ? "h-5 text-sm" : "h-6 text-base",
           needs ? "border-status-attention/45 bg-status-attention-subtle text-status-attention-text" : "border-status-failed/40 bg-status-failed-subtle text-status-failed",
+          mine && "needs-you-marker question-indicator border-status-attention/60",
         )}>
-          {needs ? <CircleAlert className={cn("size-3.5 shrink-0 rounded-full", needs === "Needs you" && "question-indicator")} aria-hidden /> : <CircleX className="size-3.5 shrink-0" aria-hidden />}
+          {needs ? <CircleAlert className="size-3.5 shrink-0" aria-hidden /> : <CircleX className="size-3.5 shrink-0" aria-hidden />}
           <span className="truncate">{needs || "Failed"}</span>
         </span>
       )}

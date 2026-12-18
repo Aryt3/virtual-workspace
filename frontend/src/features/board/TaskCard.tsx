@@ -1,6 +1,6 @@
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { useMutation } from "@tanstack/react-query";
-import { ArrowUpRight, Check, Ellipsis, PencilLine, Send, Trash2, UserRound } from "lucide-react";
+import { ArrowUpRight, Bot, Check, Ellipsis, PencilLine, Send, Trash2, UserRound } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -43,6 +43,9 @@ export interface TaskAgents {
 }
 
 export function cardSurface(agents?: TaskAgents) {
+  if (agents?.needsViewer) {
+    return "border-status-attention/75 bg-status-attention-subtle hover:border-status-attention";
+  }
   if (agents?.status === "waiting") {
     return "border-status-attention-border bg-status-attention-subtle hover:border-status-attention/70";
   }
@@ -95,6 +98,23 @@ export function TaskCard({ task, users, agents, ghost, moving }: CardProps & { g
   );
 }
 
+/** On a phone the In progress lane may be several swipes away. Save the pulse
+ * for the first time the badge comes into view, not every time it scrolls by. */
+function holdPulseUntilVisible(badge: HTMLSpanElement | null) {
+  if (!badge || !window.IntersectionObserver) return;
+  badge.style.animationPlayState = "paused";
+  const observer = new IntersectionObserver(([entry]) => {
+    if (entry.intersectionRatio < 0.5) return;
+    badge.style.removeProperty("animation-play-state");
+    observer.disconnect();
+  }, { threshold: 0.5 });
+  observer.observe(badge);
+  return () => {
+    observer.disconnect();
+    badge.style.removeProperty("animation-play-state");
+  };
+}
+
 /** The card's content, shared by the card in its column and the copy that follows the pointer during a drag. */
 export function TaskCardBody({ task, users, agents, metadataId }: CardProps & { metadataId?: string }) {
   const me = useMe();
@@ -119,11 +139,27 @@ export function TaskCardBody({ task, users, agents, metadataId }: CardProps & { 
               "flex flex-wrap items-center gap-x-1 @max-[10.5rem]/card:gap-x-0.5",
               waiting ? "text-status-attention-text" : agents.status === "paused" ? "text-muted-foreground" : "text-brand",
             )}>
-              <span className="inline-flex items-center gap-1 @max-[10.5rem]/card:gap-0.5">
+              <span
+                ref={agents.needsViewer && metadataId ? holdPulseUntilVisible : undefined}
+                className={cn(
+                  "inline-flex items-center gap-1 @max-[10.5rem]/card:gap-0.5",
+                  agents.needsViewer && "needs-you-marker rounded-md px-1.5",
+                  agents.needsViewer && metadataId && "question-indicator",
+                )}
+              >
                 <StatusDot status={agents.status} label={label} />
                 {label}
               </span>
-              {count && <span className="whitespace-nowrap text-foreground-secondary" title={`${count} active`}>· <Digits>{count}</Digits></span>}
+              {count && (
+                <span className="inline-flex items-center gap-1 whitespace-nowrap text-foreground-secondary" title={`${count} active`}>
+                  <span className={cn(agents.needsViewer && "@max-[11.5rem]/card:sr-only")}>· <Digits>{count}</Digits></span>
+                  {agents.needsViewer && (
+                    <span aria-hidden className="ml-1 hidden items-center gap-1 @max-[11.5rem]/card:inline-flex">
+                      <Bot className="size-3.5" /><Digits>{String(agents.agents)}</Digits>
+                    </span>
+                  )}
+                </span>
+              )}
             </span>
           )}
           {task.offered_to_id && (

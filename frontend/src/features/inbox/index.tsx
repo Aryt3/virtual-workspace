@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Inbox } from "lucide-react";
+import { ArrowLeft, CircleCheck, Inbox, ListChecks, MessageSquareText } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { useInbox, useTask, useUserMap } from "@/api/hooks";
 import type { Decision, TaskStatus } from "@/api/types";
 import {
-  Digits, DecisionActions, DecisionContextLink, decisionKind, EmptyState, PageHeader, formatAgo,
+  Digits, DecisionActions, DecisionContextLink, decisionKind, responseType, EmptyState, PageHeader, formatAgo,
   formatDateTime, formatRange, getTimeZone, StatusBadge, UserAvatarGroup, UserLabel, zoneLabel,
 } from "@/components/app";
 import { Button } from "@/components/ui/button";
@@ -146,6 +146,21 @@ interface InboxRowProps {
   onKeyDown(e: KeyboardEvent<HTMLAnchorElement>): void;
 }
 
+/** The same agent can ask for a choice or a written answer. Show the interaction before opening it. */
+function ResponseLabel({ decision }: { decision: Decision }) {
+  const label = responseType(decision);
+  const Icon = label === "Written reply" ? MessageSquareText : label === "Approval" ? CircleCheck : ListChecks;
+  return (
+    <span className={cn(
+      "type-meta inline-flex shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1",
+      label === "Written reply" ? "bg-brand-subtle text-brand-hover" : "bg-status-attention-subtle text-status-attention-text",
+    )}>
+      <Icon className="size-3.5" strokeWidth={2} aria-hidden />
+      {label}
+    </span>
+  );
+}
+
 function InboxRow({ decision: d, selected, onOpen, onKeyDown }: InboxRowProps) {
   const kind = decisionKind(d.kind);
   return (
@@ -165,8 +180,8 @@ function InboxRow({ decision: d, selected, onOpen, onKeyDown }: InboxRowProps) {
         aria-current={selected ? "page" : undefined}
         className="grid grid-cols-1 gap-1.5 outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
       >
-        <span className={cn("type-meta flex items-center gap-1.5", selected ? "text-brand" : "text-foreground-secondary")}>
-          <kind.icon className="size-4 shrink-0" strokeWidth={1.5} aria-hidden />
+        <span className="type-meta flex min-w-0 items-center gap-2 text-foreground-secondary">
+          <ResponseLabel decision={d} />
           <span className="truncate">{kind.label}</span>
           <time dateTime={d.created_at} title={formatDateTime(d.created_at)} className="ml-auto shrink-0 text-xs text-muted-foreground">
             <Digits>{formatAgo(d.created_at)}</Digits>
@@ -184,8 +199,8 @@ function InboxDetail({ decision: d, onAnswered }: { decision: Decision; onAnswer
     <article className="mx-auto flex max-w-2xl flex-col gap-5 p-4 wrap-anywhere @md:gap-6 @md:p-6 @xl:py-8 [@media(max-height:32rem)]:gap-3! [@media(max-height:32rem)]:py-3!">
       <header className="grid gap-3 [@media(max-height:32rem)]:gap-1">
         <div className="flex flex-wrap items-center gap-2 text-13 text-muted-foreground">
-          <kind.icon className="size-4 shrink-0 text-status-attention" strokeWidth={1.5} aria-hidden />
-          <span className="font-medium text-status-attention-text">{kind.label}</span>
+          <ResponseLabel decision={d} />
+          <span className="font-medium text-foreground-secondary">{kind.label}</span>
           <time dateTime={d.created_at} className="ml-auto text-xs">
             <Digits>{formatDateTime(d.created_at)}</Digits>
           </time>
@@ -193,9 +208,17 @@ function InboxDetail({ decision: d, onAnswered }: { decision: Decision; onAnswer
         <h2 className="type-section whitespace-pre-wrap text-pretty @md:type-page [@media(max-height:32rem)]:type-section!">{d.question}</h2>
       </header>
 
-      <DecisionContext decision={d} />
-
-      <DecisionActions decision={d} size="default" onAnswered={onAnswered} />
+      {d.options.length ? (
+        <div className="divide-y rounded-lg border">
+          <DecisionContext decision={d} />
+          <DecisionActions decision={d} size="default" optionIcons onAnswered={onAnswered} className="p-3 @md:p-4" />
+        </div>
+      ) : (
+        <>
+          <DecisionContext decision={d} />
+          <DecisionActions decision={d} size="default" onAnswered={onAnswered} />
+        </>
+      )}
     </article>
   );
 }
@@ -218,7 +241,10 @@ function DecisionContext({ decision: d }: { decision: Decision }) {
   const t = task.data;
   const m = meeting.data;
   return (
-    <section aria-label="Context" className="rounded-lg border bg-subtle p-3 @md:p-4 [@media(max-height:32rem)]:py-2!">
+    <section aria-label="Context" className={cn(
+      "bg-subtle p-3 @md:p-4 [@media(max-height:32rem)]:py-2!",
+      d.options.length ? "rounded-t-lg" : "rounded-lg border",
+    )}>
       {d.context.task_id &&
         (t ? (
           <div className="grid gap-2">

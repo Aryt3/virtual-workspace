@@ -131,9 +131,12 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
                     <SidebarMenuItem key={r.id}>
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <SidebarMenuButton asChild isActive={active} className={cn("h-7 gap-2 px-2 text-13", mine && "text-status-attention-text")}>
+                          <SidebarMenuButton asChild isActive={active} className={cn(
+                            "h-7 gap-2 px-2 text-13",
+                            mine && "bg-status-attention-subtle font-medium text-status-attention-text hover:bg-status-attention-border/50",
+                          )}>
                             <Link to={`/tasks/${r.task_id}`} aria-label={`${name}, ${label}`} aria-current={active ? "page" : undefined} onClick={() => setOpenMobile(false)}>
-                              <StatusDot status={status} label={label} pulse={false} />
+                              <StatusDot status={status} label={label} pulse={false} className={mine ? "needs-you-marker rounded-full" : undefined} />
                               {tasks.isLoading ? <Skeleton className="h-3 w-36" /> : (
                                 <span className="flex min-w-0 flex-1">
                                   <span className="min-w-0 truncate">{similar ? name.slice(0, -11) : name}</span>

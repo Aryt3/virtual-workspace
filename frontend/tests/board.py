@@ -52,6 +52,17 @@ def touch(page, width):
         source = page.get_by_role("link", name=title).bounding_box()
         swipe(source["x"] + 80, box["x"] + 75, hold=True)
         expect(todo.get_by_role("link", name=title)).to_be_visible()
+    if width == 390:
+        # Save the finite glow for when the off-screen lane is first revealed.
+        page.emulate_media(reduced_motion="no-preference")
+        marker = page.locator(".question-indicator")
+        expect(marker).to_have_css("animation-play-state", "paused")
+        marker.scroll_into_view_if_needed()
+        expect(marker).to_have_css("animation-play-state", "running")
+        expect(marker).to_have_css("animation-iteration-count", "3")
+        marker.evaluate("el => el.getAnimations().forEach(a => a.finish())")
+        expect(marker).to_have_css("box-shadow", "none")
+        expect(marker).to_have_text("Needs you")
     page.close()
 
 

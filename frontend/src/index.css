@@ -48,6 +48,8 @@
   --status-attention-text: #92400e;
   --status-attention-subtle: #fffbeb;
   --status-attention-border: #fde68a;
+  --attention-signal: #ffcd57;
+  --attention-ink: #502900;
   --status-done: #16a34a;
   --status-done-subtle: #f0fdf4;
   --status-failed: #dc2626;
@@ -266,12 +268,28 @@
 .agent-canvas .react-flow__viewport-portal {
   pointer-events: none;
 }
+
+/* Only the viewer's actionable question gets a beacon, never an entire card.
+   The solid label remains distinguishable when the pulse ends or motion is off. */
+.needs-you-marker {
+  background: var(--attention-signal);
+  color: var(--attention-ink);
+  font-weight: 600;
+}
+.needs-you-marker [data-slot="status-dot"] { color: inherit; }
 @media (prefers-reduced-motion: no-preference) {
-  .question-indicator { animation: question-arrived 1.35s ease-out 2; }
+  .question-indicator { animation: question-arrived 1.5s ease-out 3; }
 }
 @keyframes question-arrived {
-  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--status-attention) 45%, transparent); }
-  to { box-shadow: 0 0 0 6px transparent; }
+  0% {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--status-attention) 48%, transparent),
+      0 0 8px 2px color-mix(in srgb, var(--attention-signal) 55%, transparent);
+  }
+  35% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--status-attention) 24%, transparent),
+      0 0 14px 4px color-mix(in srgb, var(--attention-signal) 68%, transparent);
+  }
+  100% { box-shadow: 0 0 0 8px transparent, 0 0 18px 5px transparent; }
 }
 
 /* Keep both panes mounted: switching views must not reset the inspector or the canvas. */
