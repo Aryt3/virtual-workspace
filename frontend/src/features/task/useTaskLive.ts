@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, isMissing } from "@/api/client";
+import { api } from "@/api/client";
 import { keys, useApplyTask } from "@/api/hooks";
 import type { AgentNode, ID, Run, RunLogEntry } from "@/api/types";
 import { applyNode } from "@/live/applyNode";
@@ -18,12 +18,7 @@ export function useTaskLive(
     queryKey: keys.taskRun(taskId),
     queryFn: async () => {
       if (shared) return (await shared.view()).run;
-      try {
-        return await api.taskRun(taskId);
-      } catch (e) {
-        if (isMissing(e)) return null; // no run yet
-        throw e;
-      }
+      return api.taskRun(taskId); // null: no run yet
     },
     initialData: initial ? initial.run : undefined,
   });

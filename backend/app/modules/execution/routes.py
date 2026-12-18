@@ -106,11 +106,10 @@ async def get_run(run_id: str, session: Db) -> dict:
 
 
 @router.get("/tasks/{task_id}/run")
-async def get_task_run(task_id: str, session: Db) -> dict:
+async def get_task_run(task_id: str, session: Db) -> dict | None:
+    """The task's newest run, or null. A task that was never deployed is not an error."""
     run = await _latest_run(session, task_id)
-    if not run:
-        raise HTTPException(404, "This task has no run")
-    return await run_dict(session, run)
+    return await run_dict(session, run) if run else None
 
 
 class MessageIn(BaseModel):

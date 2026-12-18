@@ -157,7 +157,8 @@ export const api = {
   runs: (user_id: ID | undefined, active = true, project_id?: ID) =>
     request<Run[]>("GET", `/api/runs${q({ user_id, active, project_id })}`),
   run: (id: ID) => request<Run>("GET", `/api/runs/${id}`),
-  taskRun: (taskId: ID) => request<Run>("GET", `/api/tasks/${taskId}/run`),
+  /** Null for a task that was never deployed. */
+  taskRun: (taskId: ID) => request<Run | null>("GET", `/api/tasks/${taskId}/run`),
   runAction: (id: ID, action: "pause" | "resume" | "stop") => request<Run>("POST", `/api/runs/${id}/${action}`),
   runMessage: (id: ID, text: string) => request<unknown>("POST", `/api/runs/${id}/message`, { text }),
   runLog: (id: ID, after?: number) => request<RunLogEntry[]>("GET", `/api/runs/${id}/log${q({ after })}`),

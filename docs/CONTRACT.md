@@ -90,7 +90,8 @@ Runs coding agents for a task in local Docker containers and exposes the agent t
   - `agent_count` is the number of agents of the run and `agent_counts` the same per status, e.g. `{"running": 2, "done": 1}`; a paused agent is counted under `paused`. A run's agents are the nodes with its id in `meta.run_id` (its container agents and the outside agents that joined it), plus, for a task's newest run, outside agents that joined no run. `run.updated` is published whenever these change, so a list of runs needs no trees.
   - `demo` is true on a run the demo seed wrote. It has agents and a log but no container and no agent loop: `pause`, `resume` and `message` answer 409, `stop` ends it, answering its question sets the asking agent and the run back to `running`, and a restart leaves it as it is.
 - `POST /api/dev/seed/runs` — dev mode only, idempotent: for the seeded project, one finished run and one run waiting on the first demo user (agents from `docker`, `dots` and `grok`, log lines, the pending `agent_blocked` decision). No Docker, no model call.
-- `GET /api/runs?user_id=&project_id=&active=true`, `GET /api/runs/{id}`, `GET /api/tasks/{id}/run`
+- `GET /api/runs?user_id=&project_id=&active=true`, `GET /api/runs/{id}`
+- `GET /api/tasks/{id}/run` → the task's newest run dict, or `null` (status 200) for a task that was never deployed
 - `POST /api/runs/{id}/pause | resume | stop`, `POST /api/runs/{id}/message {text}` (redirect the agent). Stopping an active run moves its task from `in_progress` back to `todo`; `stop` on a done run only removes the container and leaves the task in `review`.
 - `GET /api/runs/{id}/log?after=` — `[{seq, node_id, kind, text, at}]`; `kind` is `system | user | thinking | message | tool_call | tool_result | error`
 - `GET /api/tasks/{id}/tree?depth=N` → `{nodes: [AgentNode dict + "depth"]}`, all sources

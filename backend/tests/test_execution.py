@@ -524,6 +524,9 @@ async def test_lead_failure_fails_the_run(client, env):
 async def test_deploy_guards(client, env):
     assert (await client.post(f"/api/tasks/{env.task_id}/deploy")).status_code == 401
     assert (await client.post("/api/tasks/nope/deploy", headers=env.headers)).status_code == 404
+    # A task that was never deployed has no run: that is an answer, not an error.
+    never = await client.get(f"/api/tasks/{env.task_id}/run")
+    assert never.status_code == 200 and never.json() is None
     env.script(Lead=[use(("bash", {"command": "gate"}))])
     await env.deploy()
     assert (await client.post(f"/api/tasks/{env.task_id}/deploy", headers=env.headers)).status_code == 409

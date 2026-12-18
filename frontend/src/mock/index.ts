@@ -303,7 +303,7 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
   if ((r = m(/^\/api\/runs\/([^/]+)$/))) return out(runOut(d.runs.find((x) => x.id === r![1]) ?? notFound(path)));
   if ((r = m(/^\/api\/tasks\/([^/]+)\/run$/))) {
     const runs = d.runs.filter((x) => x.task_id === r![1]);
-    return out(runOut(runs[runs.length - 1] ?? notFound(path)));
+    return out(runs.length ? runOut(runs[runs.length - 1]!) : null);
   }
   if ((r = m(/^\/api\/runs\/([^/]+)\/(pause|resume|stop)$/))) {
     const run = d.runs.find((x) => x.id === r![1]) ?? notFound(path);
