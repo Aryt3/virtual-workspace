@@ -47,7 +47,7 @@ Kanban and delegation. Publishes every change on `project:{id}` and `global` so 
 
 Personal assistants and meeting scheduling. The manager agent has no calendar tools; it can only ask each PA, and a PA returns free slots only, never event details.
 
-- PA adapter interface (`get_availability`, `propose`, `confirm`, `notify`) with a `builtin` implementation and stubs for `dots` / `grok` chosen by `User.pa_kind`.
+- PA adapter interface (`get_availability`, `propose`, `confirm`, `notify`) with a `builtin` implementation and inbox-backed `dots` / `grok` adapters (see Module: connect), chosen by `User.pa_kind`.
 - `GET /api/pa/calendar/{user_id}?start=&end=` — owner only (`X-User-Id` must match), `POST /api/pa/calendar/{user_id}/events`
 - `POST /api/pa/meetings {title, duration_minutes, participant_ids, window_start, window_end, project_id?}` — starts a temporary manager; returns the meeting immediately, work continues in the background
 - `GET /api/pa/meetings?project_id=`, `GET /api/pa/meetings/{id}` — `{id, title, status, slot_start, slot_end, participant_ids, project_id, organizer_id, mode, channel_id, summary, log:[{from,to,text,at,kind}], ...}`; status is `collecting | confirming | scheduled | failed`
@@ -90,6 +90,31 @@ AgentPhone connector. Account has one UK number and about $24 credit, so every o
 - `GET /api/phone/status` → `{number, number_id, agent_id, spent_today_usd, daily_cap_usd, remaining_today_usd, enabled, webhook_signed, prices_usd: {sms_segment, call_minute}}`
 - `POST /api/phone/test {user_id, mode: "sms"|"call"}`
 - Settings come from `core.config.settings.agentphone_*`
+
+## Module: connect
+
+Outside personal assistants (ChatGPT dots, Grok Bot) as PAs. Such a product cannot be pushed to, so it always initiates: every PA has an inbox here that the outside assistant watches. This module is the transport behind the pa module's `dots` and `grok` adapters, so it is the one exception to "modules never import each other": it imports from `pa` (adapters hook, chat loop, channels) and calls the execution module's ingest function. `pa` does not import it; without this module external PAs answer from the local calendar.
+
+- For the owner (`X-User-Id`):
+  - `POST /api/connect/token` creates or rotates the user's connection token → `{token, active, hint, created_at, last_used_at}`; the token is returned once and only its hash is stored. `GET /api/connect/token` → status without the token. `DELETE /api/connect/token` revokes.
+  - `GET /api/connect/instructions?kind=dots|grok` → `{kind, product, base_url, mcp_url, token_placeholder, token, http, mcp}`; `http` and `mcp` are ready-to-paste setup texts for the assistant (base URL from `settings.public_base_url`).
+- For the outside assistant (`Authorization: Bearer <token>`; every call acts strictly as that user's PA, anything belonging to someone else answers 404):
+  - `GET /api/connect/inbox?after=<seq>&wait=<seconds>` → pending items `[{id, seq, op, params, status, reply_format, created_at}]`, oldest first. `wait` long-polls up to 25 s. `seq` only grows.
+  - `POST /api/connect/inbox/{id}/reply`, body by `op`, unknown fields rejected (422); 409 when the item is already answered or expired:
+    - `get_availability` (params `{meeting_id, window_start, window_end, duration_minutes, timezone, work_start, work_end}`) → `{"free": [{"start", "end"}]}` or the bare list; ISO datetimes with offsets and nothing else
+    - `propose` (params `{meeting_id, title, start, end, organizer, participants}`) → `{"status": "accepted"|"declined", "decided_by": "pa"|"human"}`
+    - `confirm` (same params) → `{"written": bool}`
+    - `notify` (params `{text}`) → no reply; marked answered when fetched
+    - `task_offer`, `message` (params `{decision_id, kind, question, options, context}`) → `{"answer"}`; these mirror the owner's pending decisions and answering one answers the decision with `via` = `dots`/`grok`
+  - Item status is `pending | answered | expired`. An unanswered `get_availability`/`propose` expires when the adapter stops waiting; `confirm` and `notify` stay pending for a late assistant (24 h).
+  - `POST /api/connect/manager/chat {message}` → `{reply, meeting_ids, tools_used}`: the PA talks to the central manager for its owner; a meeting it asks for is requested with the owner as organizer.
+  - `GET /api/connect/channels`, `GET /api/connect/channels/{id}?after=<seq>` (messages carry `seq`, `from`, `mine`), `POST /api/connect/channels/{id}/messages {text}`: rooms the owner participates in; posts are `from_kind: "pa"`.
+  - `GET /api/connect/tasks/matching` → `{expertise, matching: [task + matching_expertise], offers: [{decision_id, question, options, task}]}`; `POST /api/connect/decisions/{id}/answer {answer}`.
+  - `POST /api/connect/agents {external_id, name, status, role?, goal?, summary?, parent_external_id?, request_id?, task_id?, project_id?}`: same logic as `/api/agent-nodes/ingest` with `source` and owner forced from the token; ids are namespaced per owner.
+- MCP: the same operations as tools over Streamable HTTP at `/mcp` (same bearer token, stateless): `check_inbox`, `reply_availability`, `reply_proposal`, `reply_confirmation`, `reply_owner_answer`, `chat_with_manager`, `list_rooms`, `read_room`, `post_in_room`, `matching_tasks`, `answer_decision`, `report_agent`.
+- pa adapters: a `dots`/`grok` user with a token gets each PA operation queued in the inbox; the adapter waits `adapters.EXTERNAL_TIMEOUT` (60 s) for the reply. Without a token, or on timeout, it answers like the built-in PA from the workspace calendar and writes a `note` entry in the meeting log (posted by the PA in channel mode). The workspace calendar always gets the scheduled meeting as well. For `grok`, `pa_config.webhook_url` + `webhook_key` trigger a best-effort `POST {request_id, op}` with `Authorization: Bearer <key>` after each queued request.
+- Agent tree: in a meeting, a connected external PA's node has `source` = `dots`/`grok` and its status follows the request (`waiting` while queued, `running` once fetched or answered). Outside meetings each external PA has one standing node (`external_id` = `{user_id}:pa`).
+- Simulator: `uv run python -m app.modules.connect.simulate_external_pa --base URL --token wsp_...` plays an outside assistant with hard-coded free time.
 
 ## Frontend
 
