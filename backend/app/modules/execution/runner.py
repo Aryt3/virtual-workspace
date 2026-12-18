@@ -205,7 +205,7 @@ class RunManager:
             task.status = status
             await session.commit()
             data = to_dict(task)
-        publish([f"project:{data['project_id']}", "global"], "task.updated", data)
+        publish([f"project:{data['project_id']}", f"task:{task_id}", "global"], "task.updated", data)
 
     @_serialized
     async def _log(self, rs: RunState, node_id: str | None, kind: str, text: str) -> None:
