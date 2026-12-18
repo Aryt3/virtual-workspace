@@ -4,6 +4,8 @@ import type {
   AuthConfig,
   AuthResult,
   Availability,
+  CalendarEvent,
+  CalendarEventIn,
   Candidate,
   Channel,
   ChannelIn,
@@ -173,6 +175,11 @@ export const api = {
   /** Busy time only, never event details: what the team calendar may show about colleagues. */
   availability: (user_ids: ID[], start: string, end: string) =>
     request<Availability>("GET", `/api/pa/availability${q({ user_ids: user_ids.join(","), start, end })}`),
+  /** My own calendar in full detail. Owner only: asking for someone else's answers 403. */
+  calendar: (userId: ID, start: string, end: string) =>
+    request<CalendarEvent[]>("GET", `/api/pa/calendar/${userId}${q({ start, end })}`),
+  createCalendarEvent: (userId: ID, body: CalendarEventIn) =>
+    request<CalendarEvent>("POST", `/api/pa/calendar/${userId}/events`, body),
   memory: (projectId: ID) => request<MemoryEntry[]>("GET", `/api/projects/${projectId}/memory`),
   channels: (params: { project_id?: ID; user_id?: ID }) => request<Channel[]>("GET", `/api/pa/channels${q(params)}`),
   channel: (id: ID) => request<Channel>("GET", `/api/pa/channels/${id}`),

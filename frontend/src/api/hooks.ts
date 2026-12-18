@@ -32,6 +32,8 @@ export const keys = {
   channels: (uid: ID) => ["channels", uid] as const,
   channel: (cid: ID) => ["channel", cid] as const,
   memory: (pid: ID) => ["memory", pid] as const,
+  calendar: (uid: ID, start: string, end: string) => ["calendar", uid, start, end] as const,
+  availability: (uids: ID[], start: string, end: string) => ["availability", uids.join(","), start, end] as const,
   phone: ["phone"] as const,
 };
 

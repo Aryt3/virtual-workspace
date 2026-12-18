@@ -229,6 +229,27 @@ export interface Availability {
   busy: Record<ID, { start: ISODate; end: ISODate }[]>;
 }
 
+/** GET /api/pa/calendar/{user_id}: one of my own events. Only the owner can read these. */
+export interface CalendarEvent {
+  id: ID;
+  user_id: ID;
+  title: string;
+  start: ISODate;
+  end: ISODate;
+  attendees: string[];
+  notes: string;
+  source: string; // user | seed | meeting
+  meeting_id: ID | null; // set when a scheduled meeting wrote this event
+}
+
+export interface CalendarEventIn {
+  title: string;
+  start: ISODate;
+  end: ISODate;
+  attendees?: string[];
+  notes?: string;
+}
+
 export interface MemoryEntry {
   id: ID;
   kind: string; // meeting | meeting_failed | channel
