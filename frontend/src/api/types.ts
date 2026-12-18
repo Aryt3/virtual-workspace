@@ -251,10 +251,14 @@ export interface ChannelIn {
 
 export interface PhoneStatus {
   number: string | null;
+  number_id?: string | null;
   agent_id: string | null;
   spent_today_usd: number;
   daily_cap_usd: number;
+  remaining_today_usd?: number;
   enabled: boolean;
+  webhook_signed?: boolean;
+  prices_usd?: { sms_segment: number; call_minute: number };
 }
 
 // ---- live events --------------------------------------------------------

@@ -210,14 +210,23 @@ function PhoneStatusPanel() {
         <>
           <dl className="phone-grid">
             <dt>Number</dt>
-            <dd className="mono">{s.number ?? "Not set"}</dd>
+            <dd className="mono">{s.number ?? (s.number_id ? "Configured (number not reachable right now)" : "Not set")}</dd>
             <dt>State</dt>
             <dd>{s.enabled ? "Sending texts and calls" : "Off: questions stay in the app"}</dd>
+            {s.prices_usd && (
+              <>
+                <dt>Prices</dt>
+                <dd className="mono">
+                  ${s.prices_usd.sms_segment.toFixed(3)}/text, ${s.prices_usd.call_minute.toFixed(3)}/call min
+                </dd>
+              </>
+            )}
             <dt>Spent today</dt>
             <dd>
               <span className="mono">
                 ${s.spent_today_usd.toFixed(2)} of ${s.daily_cap_usd.toFixed(2)}
               </span>
+              {s.remaining_today_usd !== undefined && <span className="muted"> · ${s.remaining_today_usd.toFixed(2)} left</span>}
               <span className="meter" aria-hidden>
                 <span style={{ width: `${Math.min(100, (s.spent_today_usd / Math.max(0.01, s.daily_cap_usd)) * 100)}%` }} />
               </span>
