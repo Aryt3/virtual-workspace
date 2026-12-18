@@ -342,6 +342,54 @@ async def test_stop_returns_the_task_to_todo(client, env):
     assert (await env.task())["status"] == "review"
 
 
+async def test_runs_carry_agent_counts_and_filter_by_project(client, env):
+    from app.core import events
+
+    env.script(
+        Lead=[use(("spawn_agent", {"name": "Worker", "role": "dev", "goal": "Work"})), say("Done.")],
+        Worker=[use(("bash", {"command": "gate"})), say("Worked.")],
+    )
+    seen: list[dict] = []
+
+    async def listen():
+        async for event in events.subscribe([f"task:{env.task_id}"]):
+            seen.append(event)
+
+    listener = asyncio.create_task(listen())
+    await asyncio.sleep(0)
+    run = await env.deploy()
+    await asyncio.wait_for(env.sandbox.at_gate.wait(), 2)
+    live = (await client.get(f"/api/runs/{run['id']}")).json()
+    assert live["agent_count"] == 2 and live["agent_counts"] == {"running": 2}
+    await client.post(f"/api/runs/{run['id']}/pause", headers=env.headers)
+    env.sandbox.gate.set()
+
+    async def worker_holds():
+        return any(a.name == "Worker" and a.activity == "Paused" for a in manager.runs[run["id"]].agents.values())
+
+    await env.until(worker_holds)
+    paused = (await client.get(f"/api/runs/{run['id']}")).json()
+    assert paused["agent_counts"]["paused"] == 1
+    await client.post(f"/api/runs/{run['id']}/resume", headers=env.headers)
+    await env.wait_status(run["id"], "done")
+    await asyncio.sleep(0.05)
+    listener.cancel()
+
+    # An agent reported from outside belongs to the task and counts for its newest run.
+    await client.post(
+        "/api/agent-nodes/ingest",
+        json={"source": "dots", "external_id": "c1", "task_id": env.task_id, "name": "Helper", "status": "done"},
+    )
+    (listed,) = (await client.get(f"/api/runs?project_id={env.project_id}")).json()
+    assert listed["id"] == run["id"] and listed["agent_count"] == 3 and listed["agent_counts"] == {"done": 3}
+    assert (await client.get("/api/runs?project_id=other")).json() == []
+    assert (await client.get(f"/api/tasks/{env.task_id}/run")).json()["agent_count"] == 3
+    # The counts travel with run.updated, so a list of runs stays current without reading trees.
+    updates = [e["data"] for e in seen if e["type"] == "run.updated"]
+    assert updates[-1]["agent_counts"] == {"done": 2}
+    assert any(u["agent_counts"] == {"running": 2} for u in updates)
+
+
 async def test_ask_human_round_trip(client, env):
     model = env.script(
         Lead=[

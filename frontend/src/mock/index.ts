@@ -31,7 +31,19 @@ type Handler = (e: LiveEvent) => void;
 const handlers = new Set<Handler>();
 const bc = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("workbench-mock") : null;
 
+/** The fields the backend derives for a run: agent counts from the task's tree. */
+function runOut(run: Run): Run {
+  const counts: Record<string, number> = {};
+  const nodes = getDb().nodes.filter((n) => n.task_id === run.task_id);
+  for (const n of nodes) {
+    const s = n.status === "waiting" && n.meta?.activity === "Paused" ? "paused" : n.status;
+    counts[s] = (counts[s] ?? 0) + 1;
+  }
+  return { ...run, agent_count: nodes.length, agent_counts: counts };
+}
+
 function emit(type: LiveEvent["type"], data: unknown, broadcast = true) {
+  if (type === "run.updated") data = runOut(data as Run);
   const event = { type, topic: "mock", data: structuredClone(data) } as LiveEvent;
   queueMicrotask(() => handlers.forEach((h) => h(event)));
   if (broadcast) bc?.postMessage(event);
@@ -303,15 +315,15 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
     const uid = params.get("user_id");
     const active = params.get("active") === "true";
     return out(
-      d.runs.filter(
-        (x) => (!uid || x.user_id === uid) && (!active || !["done", "failed", "stopped"].includes(x.status)),
-      ),
+      d.runs
+        .filter((x) => (!uid || x.user_id === uid) && (!active || !["done", "failed", "stopped"].includes(x.status)))
+        .map(runOut),
     );
   }
-  if ((r = m(/^\/api\/runs\/([^/]+)$/))) return out(d.runs.find((x) => x.id === r![1]) ?? notFound(path));
+  if ((r = m(/^\/api\/runs\/([^/]+)$/))) return out(runOut(d.runs.find((x) => x.id === r![1]) ?? notFound(path)));
   if ((r = m(/^\/api\/tasks\/([^/]+)\/run$/))) {
     const runs = d.runs.filter((x) => x.task_id === r![1]);
-    return out(runs[runs.length - 1] ?? notFound(path));
+    return out(runOut(runs[runs.length - 1] ?? notFound(path)));
   }
   if ((r = m(/^\/api\/runs\/([^/]+)\/(pause|resume|stop)$/))) {
     const run = d.runs.find((x) => x.id === r![1]) ?? notFound(path);

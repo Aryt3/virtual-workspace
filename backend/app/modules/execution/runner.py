@@ -21,7 +21,7 @@ from app.core.events import publish
 from app.core.models import AgentNode, Decision, Project, Task, now, to_dict
 
 from .model import AnthropicModel, ModelClient, ToolCall
-from .models import ACTIVE_STATUSES, ExecutionRun, ExecutionRunLog
+from .models import ACTIVE_STATUSES, ExecutionRun, ExecutionRunLog, run_dict
 from .prompts import lead_system, sub_system, tools_for
 from .sandbox import WORKDIR, DockerSandbox, Sandbox, preview_url, truncate
 
@@ -182,7 +182,7 @@ class RunManager:
             for key, value in fields.items():
                 setattr(run, key, value)
             await session.commit()
-            data = to_dict(run)
+            data = await run_dict(session, run)
         if rs and "status" in fields:
             rs.status = fields["status"]
         publish([f"task:{data['task_id']}", f"user:{data['user_id']}", "global"], "run.updated", data)
@@ -224,10 +224,14 @@ class RunManager:
             agent.activity = _clip(activity, 300)
             if not agent.reported:
                 fields.setdefault("summary", agent.activity)
+        counted = (agent.status, agent.activity == "Paused")
         for key, value in fields.items():
             setattr(agent, key, value)
         meta = {"run_id": rs.run_id, "depth": agent.depth, "model": agent.model, "activity": agent.activity}
         await self._upsert(agent.node_id, **fields, meta=meta)
+        if counted != (agent.status, agent.activity == "Paused"):
+            await self._update_run(rs, rs.run_id)  # the run dict carries agent counts: tell the lists
+
 
     # ---- lifecycle -----------------------------------------------------------------------------------
 
@@ -282,6 +286,8 @@ class RunManager:
         )
         agent = Agent(node["id"], name, role, goal, depth, model, system, is_lead=is_lead)
         rs.agents[agent.node_id] = agent
+        if not is_lead:  # deploy publishes the run itself once the lead exists
+            await self._update_run(rs, rs.run_id)
         return agent
 
     async def _main(self, rs: RunState, fresh: bool) -> None:
@@ -403,7 +409,7 @@ class RunManager:
     @_serialized
     async def _get_run(self, run_id: str) -> dict:
         async with db.SessionLocal() as session:
-            return to_dict(await session.get(ExecutionRun, run_id))
+            return await run_dict(session, await session.get(ExecutionRun, run_id))
 
     @_serialized
     async def _expire_decisions(self, run_id: str, user_id: str) -> None:

@@ -152,7 +152,8 @@ export const api = {
 
   // execution
   deploy: (taskId: ID) => request<Run>("POST", `/api/tasks/${taskId}/deploy`),
-  runs: (user_id: ID | undefined, active = true) => request<Run[]>("GET", `/api/runs${q({ user_id, active })}`),
+  runs: (user_id: ID | undefined, active = true, project_id?: ID) =>
+    request<Run[]>("GET", `/api/runs${q({ user_id, active, project_id })}`),
   run: (id: ID) => request<Run>("GET", `/api/runs/${id}`),
   taskRun: (taskId: ID) => request<Run>("GET", `/api/tasks/${taskId}/run`),
   runAction: (id: ID, action: "pause" | "resume" | "stop") => request<Run>("POST", `/api/runs/${id}/${action}`),

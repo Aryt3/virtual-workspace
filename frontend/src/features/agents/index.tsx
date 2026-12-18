@@ -1,11 +1,11 @@
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "@/api/client";
 import { isActiveRun, keys, useUserMap } from "@/api/hooks";
-import type { AgentNode, ID, Run } from "@/api/types";
-import { EmptyState, formatDateTime, nodeStatus, PageHeader, StatusDot, statusInfo, UserLabel } from "@/components/app";
+import type { Run } from "@/api/types";
+import { EmptyState, formatDateTime, PageHeader, StatusDot, statusInfo, UserLabel } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -13,11 +13,10 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { RunChip } from "@/features/task/Header";
 import { STATUS_ORDER } from "@/features/task/tree";
-import { applyNode } from "@/live/applyNode";
 import { useLive } from "@/live/useLive";
 import { useCurrentProject, useMe } from "@/session";
 
-/** Every run, finished ones included. The shell's list (keys.projectRuns) holds only the active ones. */
+/** Every run of a project, finished ones included. The shell's list (keys.projectRuns) holds only the active ones. */
 const ALL_RUNS = ["runs", "history"] as const;
 
 /** Every run in the project: which task, who deployed it, where it stands, how many agents, since when. */
@@ -29,7 +28,7 @@ export function AgentsPage() {
   const users = useUserMap();
   const [filter, setFilter] = useState<"all" | "active">("all");
 
-  const runs = useQuery({ queryKey: ALL_RUNS, queryFn: () => api.runs(undefined, false) });
+  const runs = useQuery({ queryKey: [...ALL_RUNS, project?.id ?? ""], queryFn: () => api.runs(undefined, false, project!.id), enabled: !!project });
   // The sidebar loads the project's tasks under the same key, so this is usually already there.
   const tasks = useQuery({ queryKey: keys.tasks(project?.id ?? ""), queryFn: () => api.tasks(project!.id), enabled: !!project });
   const taskById = new Map((tasks.data ?? []).map((t) => [t.id, t]));
@@ -41,25 +40,11 @@ export function AgentsPage() {
   const shown = filter === "active" ? sorted.filter(isActiveRun) : sorted;
   const activeCount = mine.filter(isActiveRun).length;
 
-  // Agent counts come from each task's tree (there is no count on a run). One request per task, shared with the task view.
-  const taskIds = [...new Set(mine.map((r) => r.task_id))];
-  const trees = useQueries({
-    queries: taskIds.map((id) => ({ queryKey: keys.tree(id), queryFn: () => api.tree(id), retry: false })),
-  });
-  const nodesByTask = new Map(taskIds.map((id, i) => [id, trees[i]?.data?.nodes]));
-  const latestRun = new Map<ID, ID>(); // task → its newest run, which also owns agents reported from outside
-  for (const r of [...mine].sort((a, b) => a.created_at.localeCompare(b.created_at))) latestRun.set(r.task_id, r.id);
-  const agentsOf = (r: Run): AgentNode[] | undefined =>
-    nodesByTask.get(r.task_id)?.filter((n) => {
-      const runId = n.meta?.run_id as string | undefined;
-      return runId ? runId === r.id : latestRun.get(r.task_id) === r.id;
-    });
-
   useLive([project && `project:${project.id}`], (e) => {
-    if (e.type === "run.updated") {
-      qc.setQueryData<Run[]>(ALL_RUNS, (l) => (l ? [e.data, ...l.filter((r) => r.id !== e.data.id)] : l));
+    // A run's agent counts travel with the run, so this one event keeps the whole table current.
+    if (e.type === "run.updated" && project && (!e.data.project_id || e.data.project_id === project.id)) {
+      qc.setQueryData<Run[]>([...ALL_RUNS, project.id], (l) => (l ? [e.data, ...l.filter((r) => r.id !== e.data.id)] : l));
     }
-    if (e.type === "agent_node.upserted") applyNode(qc, e.data);
   });
 
   if (runs.isLoading || !project)
@@ -125,7 +110,7 @@ export function AgentsPage() {
                     <RunChip run={r} askedName={r.user_id === me.id ? undefined : (owner?.name.split(" ")[0] ?? "")} />
                   </TableCell>
                   <TableCell className="py-0">
-                    <AgentCount agents={agentsOf(r)} />
+                    <AgentCount run={r} />
                   </TableCell>
                   <TableCell className="py-0">
                     <time dateTime={r.created_at} className="font-mono text-foreground-secondary">
@@ -164,20 +149,18 @@ export function AgentsPage() {
 }
 
 /** "7" and how they stand: one small mark per status that has agents. */
-function AgentCount({ agents }: { agents: AgentNode[] | undefined }) {
-  if (!agents) return <Skeleton className="h-4 w-10" />;
-  const counts = new Map<string, number>();
-  for (const a of agents) counts.set(nodeStatus(a), (counts.get(nodeStatus(a)) ?? 0) + 1);
-  const present = STATUS_ORDER.filter((s) => counts.has(s));
+function AgentCount({ run }: { run: Run }) {
+  const counts = run.agent_counts ?? {};
+  const present = STATUS_ORDER.filter((s) => counts[s]);
   return (
     <span className="flex items-center gap-3">
-      <span className="w-5 font-medium tabular-nums">{agents.length}</span>
+      <span className="w-5 font-medium tabular-nums">{run.agent_count ?? 0}</span>
       {present.length > 0 && (
-        <span className="flex items-center gap-2.5 text-muted-foreground" aria-label={present.map((s) => `${counts.get(s)} ${statusInfo(s).label.toLowerCase()}`).join(", ")}>
+        <span className="flex items-center gap-2.5 text-muted-foreground" aria-label={present.map((s) => `${counts[s]} ${statusInfo(s).label.toLowerCase()}`).join(", ")}>
           {present.map((s) => (
             <span key={s} className="flex items-center gap-1 tabular-nums" aria-hidden>
               <StatusDot status={s} pulse={false} />
-              {counts.get(s)}
+              {counts[s]}
             </span>
           ))}
         </span>

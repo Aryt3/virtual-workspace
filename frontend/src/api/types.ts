@@ -152,6 +152,9 @@ export interface Run {
   error?: string | null; // why a failed run failed
   updated_at?: ISODate;
   finished_at?: ISODate | null;
+  /** How many agents the run has, and how many per status. A paused agent is counted under `paused`. */
+  agent_count?: number;
+  agent_counts?: Record<string, number>;
 }
 
 export interface RunLogEntry {

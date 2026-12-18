@@ -15,7 +15,7 @@ from app.core.events import sse_response
 from app.core.models import NODE_STATUSES, AgentNode, Project, Task, User, to_dict
 from app.core.users import current_user
 
-from .models import ACTIVE_STATUSES, ExecutionRun, ExecutionRunLog, ExecutionShare
+from .models import ACTIVE_STATUSES, ExecutionRun, ExecutionRunLog, ExecutionShare, run_dict, run_dicts
 from .runner import RunError, log_dict, manager
 
 router = APIRouter(prefix="/api", tags=["execution"])
@@ -86,18 +86,22 @@ async def deploy(task_id: str, user: CurrentUser, session: Db) -> dict:
 
 
 @router.get("/runs")
-async def list_runs(session: Db, user_id: str | None = None, active: bool = False) -> list[dict]:
+async def list_runs(
+    session: Db, user_id: str | None = None, project_id: str | None = None, active: bool = False
+) -> list[dict]:
     query = select(ExecutionRun).order_by(ExecutionRun.created_at.desc())
     if user_id:
         query = query.where(ExecutionRun.user_id == user_id)
+    if project_id:
+        query = query.where(ExecutionRun.project_id == project_id)
     if active:
         query = query.where(ExecutionRun.status.in_(ACTIVE_STATUSES))
-    return [to_dict(run) for run in (await session.scalars(query)).all()]
+    return await run_dicts(session, (await session.scalars(query)).all())
 
 
 @router.get("/runs/{run_id}")
 async def get_run(run_id: str, session: Db) -> dict:
-    return to_dict(await _run_or_404(session, run_id))
+    return await run_dict(session, await _run_or_404(session, run_id))
 
 
 @router.get("/tasks/{task_id}/run")
@@ -105,7 +109,7 @@ async def get_task_run(task_id: str, session: Db) -> dict:
     run = await _latest_run(session, task_id)
     if not run:
         raise HTTPException(404, "This task has no run")
-    return to_dict(run)
+    return await run_dict(session, run)
 
 
 class MessageIn(BaseModel):
@@ -259,7 +263,8 @@ async def shared_view(token: str, session: Db) -> dict:
     run = await _latest_run(session, share.task_id)
     run_data = None
     if run:
-        run_data = {k: v for k, v in to_dict(run).items() if k not in ("container_id", "preview_port")}
+        full = await run_dict(session, run)
+        run_data = {k: v for k, v in full.items() if k not in ("container_id", "preview_port")}
     nodes = await _task_nodes(session, share.task_id)
     # Names only: an outsider must not get the team's emails or phone numbers.
     people_ids = {task.assignee_id, run.user_id if run else None, *(n.owner_user_id for n in nodes)} - {None}
