@@ -246,6 +246,11 @@
   }
 }
 
+/* An overlay that lets the pointer through (the agent hover card) must not catch it in Radix's positioning wrapper. */
+[data-radix-popper-content-wrapper]:has(> .pointer-events-none) {
+  pointer-events: none;
+}
+
 /* Only running dots pulse, so the ring is the running colour. (`currentColor` in a keyframe does not
    interpolate in Chrome: the ring jumped from nothing to nothing and never showed.) */
 @keyframes status-pulse {

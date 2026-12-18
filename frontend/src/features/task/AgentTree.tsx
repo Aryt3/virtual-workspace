@@ -460,7 +460,8 @@ const AgentCard = memo(function AgentCard({ id, data }: NodeProps<CardNode>) {
         </HoverCardTrigger>
         {/* The inspector already shows a selected agent in full. */}
         {!selected && (
-          <HoverCardContent side="bottom" align="start" className="grid w-80 gap-3 p-3">
+          // It only informs, and it opens over the agent below: let clicks and the pointer pass through to that card.
+          <HoverCardContent side="bottom" align="start" className="pointer-events-none grid w-80 gap-3 p-3">
             <div className="flex items-center gap-2">
               <span className="type-title min-w-0 flex-1 truncate">{agent.name}</span>
               <span className="type-meta shrink-0 text-muted-foreground">
