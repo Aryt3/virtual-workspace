@@ -29,6 +29,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useLiveStatus } from "@/live/useLive";
 import { cn } from "@/lib/utils";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrentProject, useMe, useSession } from "@/session";
 import { isActive, NAV_ME, NAV_PROJECT, type NavItem } from "./nav";
 
@@ -150,8 +151,19 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
 }
 
 function ProjectSwitcher() {
-  const { project, projects, select } = useCurrentProject();
+  const { project, projects, select, loading } = useCurrentProject();
   const mark = (project?.client || project?.name || "V").trim()[0]?.toUpperCase();
+  // Until the projects have loaded there is nothing true to say: no "No project yet" flashing by.
+  if (loading)
+    return (
+      <div className="flex h-10 items-center gap-2.5 px-0 group-data-[collapsible=icon]:justify-center" aria-busy aria-label="Loading projects">
+        <Skeleton className="size-8 shrink-0 rounded-md" />
+        <div className="grid flex-1 gap-1.5 group-data-[collapsible=icon]:hidden">
+          <Skeleton className="h-3 w-16" />
+          <Skeleton className="h-3.5 w-32" />
+        </div>
+      </div>
+    );
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

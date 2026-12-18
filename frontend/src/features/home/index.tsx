@@ -4,6 +4,7 @@ import { api } from "@/api/client";
 import { activeAgents, agentsInRuns, keys, useActiveRuns, useInbox, useUsers } from "@/api/hooks";
 import type { AgentNode, Run } from "@/api/types";
 import { formatDate, PageHeader, StatusDot, UserAvatarGroup } from "@/components/app";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useCurrentProject, useMe } from "@/session";
 import { AgentsAtWork, type RunCard } from "./AgentsAtWork";
@@ -15,7 +16,7 @@ import { Today, todayCount } from "./Today";
 /** Today: what is waiting on me, what the agents are doing, and my day. Meant to be read in ten seconds. */
 export function HomePage() {
   const me = useMe();
-  const { project } = useCurrentProject();
+  const { project, loading: projectLoading } = useCurrentProject();
   const now = useNow();
   useHomeLive(me.id, project?.id);
 
@@ -54,11 +55,21 @@ export function HomePage() {
 
   return (
     <div className="flex min-h-full flex-col gap-6 p-6">
-      <PageHeader title={project?.name ?? "Today"} description={[project ? project.client || "Internal" : null, formatDate(now)].filter(Boolean).join(" · ")}>
+      {/* "Today" is the title only when there really is no project, not while the projects load. */}
+      <PageHeader
+        title={projectLoading ? <Skeleton className="h-7 w-72" aria-label="Loading" /> : (project?.name ?? "Today")}
+        description={projectLoading ? <Skeleton className="mt-1.5 h-4 w-40" /> : [project ? project.client || "Internal" : null, formatDate(now)].filter(Boolean).join(" · ")}
+      >
         <UserAvatarGroup users={[me, ...team.filter((u) => u.id !== me.id)]} size={24} max={6} />
         <span className="ml-2 flex items-center gap-2 text-13 text-foreground-secondary">
-          {agentCount > 0 ? <StatusDot status="running" /> : <span className="size-2 rounded-full bg-status-pending" aria-hidden />}
-          <span className="tabular-nums">{agentsInRuns(active) || "No agents at work"}</span>
+          {runs.isLoading ? (
+            <Skeleton className="h-4 w-32" />
+          ) : (
+            <>
+              {agentCount > 0 ? <StatusDot status="running" /> : <span className="size-2 rounded-full bg-status-pending" aria-hidden />}
+              <span className="tabular-nums">{agentsInRuns(active) || "No agents at work"}</span>
+            </>
+          )}
         </span>
       </PageHeader>
 
@@ -69,7 +80,7 @@ export function HomePage() {
         <Column count={runs.isLoading ? null : agentCount} title="Agents at work">
           <AgentsAtWork cards={cards} loading={runs.isLoading} failed={runs.isError} users={team} hasProject={!!project} />
         </Column>
-        <Column count={calendar.isLoading ? null : todayCount(events, myMeetings, now)} title="Today">
+        <Column count={calendar.isLoading || meetings.isLoading ? null : todayCount(events, myMeetings, now)} title="Today">
           <Today events={events} meetings={myMeetings} now={now} loading={calendar.isLoading || meetings.isLoading} users={team} />
           <ManagerMemory entries={memory.data ?? []} loading={memory.isLoading && !!project} hasProject={!!project} />
         </Column>
@@ -83,7 +94,11 @@ function Column({ count, title, attention, children }: { count: number | null; t
   return (
     <section aria-label={title} className="flex min-w-0 flex-col gap-3">
       <header className="flex h-8 items-baseline gap-2">
-        <span className={cn("type-display", attention ? "text-status-attention-text" : count ? "text-foreground" : "text-placeholder")}>{count ?? "–"}</span>
+        {count === null ? (
+          <Skeleton className="h-7 w-5 self-center" aria-label="Loading" />
+        ) : (
+          <span className={cn("type-display", attention ? "text-status-attention-text" : count ? "text-foreground" : "text-placeholder")}>{count}</span>
+        )}
         <h2 className="type-section">{title}</h2>
       </header>
       {children}

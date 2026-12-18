@@ -21,7 +21,8 @@ export function PageHeader({ title, description, meta, children, className }: Pa
           <h1 className="type-page truncate">{title}</h1>
           {meta && <div className="flex shrink-0 items-center gap-2">{meta}</div>}
         </div>
-        {description && <p className="type-small mt-0.5 text-muted-foreground">{description}</p>}
+        {/* A div, not a p: the description may be a skeleton while it loads. */}
+        {description && <div className="type-small mt-0.5 text-muted-foreground">{description}</div>}
       </div>
       {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
     </header>

@@ -119,7 +119,7 @@ export function MeetingsPage() {
       <section aria-label="Meetings and rooms" className="flex min-h-0 flex-col border-r">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
           <h1 className="type-section">Meetings</h1>
-          <span className="type-meta text-muted-foreground tabular-nums">{items.length}</span>
+          {!loading && <span className="type-meta text-muted-foreground tabular-nums">{items.length}</span>}
         </header>
         {loading ? (
           <div className="grid gap-2 p-4" aria-busy>
