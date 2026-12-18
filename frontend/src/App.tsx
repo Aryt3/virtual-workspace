@@ -8,6 +8,7 @@ import { BoardPage } from "@/features/board";
 import { CalendarPage } from "@/features/calendar";
 import { KitPage } from "@/features/dev";
 import { HomePage } from "@/features/home";
+import { SharedTaskPage } from "@/features/shared";
 import { TaskPage } from "@/features/task";
 import { TeamPage } from "@/features/team";
 import { setTimeZone } from "@/lib/time";
@@ -23,6 +24,7 @@ import { AppShell } from "@/shell/AppShell";
 export function App() {
   return (
     <Routes>
+      <Route path="/shared/:token" element={<SharedTaskPage />} />
       <Route
         path="*"
         element={
