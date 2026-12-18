@@ -269,6 +269,9 @@ class ExternalAdapter(BuiltinAdapter):
             self.user.work_end, request.duration_minutes)))
 
     async def propose(self, proposal: Proposal) -> ProposalReply:
+        if (self.user.pa_config or {}).get("always_ask"):
+            # The owner confirms every meeting in person: the question goes to their own inbox, not the assistant's.
+            return await super().propose(proposal)
         reply = await self._ask("propose", proposal.model_dump(mode="json"))
         if reply is None:
             return await super().propose(proposal)
