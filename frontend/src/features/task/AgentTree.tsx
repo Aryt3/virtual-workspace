@@ -350,7 +350,7 @@ function TreeCanvas({ nodes, selectedId, onSelect, needsLabel = NEEDS_YOU, ref }
           </ul>
         </Panel>
 
-        <Panel position="bottom-left" className="m-3">
+        <Panel position="bottom-left" className="m-3 flex items-center gap-2">
           <div className="flex items-center rounded-md border bg-background p-0.5" role="group" aria-label="Zoom">
             <CanvasButton label="Zoom out" onClick={() => void flow.zoomOut({ duration: 150 })}>
               <Minus strokeWidth={1.5} />
@@ -362,12 +362,35 @@ function TreeCanvas({ nodes, selectedId, onSelect, needsLabel = NEEDS_YOU, ref }
               <Maximize strokeWidth={1.5} />
             </CanvasButton>
           </div>
+          <SourceLegend nodes={nodes} />
         </Panel>
       </ReactFlow>
       </div>
     </TreeActions.Provider>
   );
 }
+
+/** Where the agents on the canvas come from, with a count each: the key to the icon on every card. */
+function SourceLegend({ nodes }: { nodes: AgentNode[] }) {
+  const counts = new Map<string, number>();
+  for (const n of nodes) {
+    const key = sourceLabel(n.source); // unknown sources share "External"
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const bySource = new Map(nodes.map((n) => [sourceLabel(n.source), n.source]));
+  return (
+    <ul aria-label="Agents by source" className="flex h-8 items-center gap-3 rounded-md border bg-background px-2.5">
+      {[...counts].map(([label, n]) => (
+        <li key={label} className="flex items-center gap-1.5 text-13 text-foreground-secondary">
+          <SourceIcon source={bySource.get(label)!} tooltip={false} />
+          {SHORT_SOURCE[label] ?? label}
+          <span className="text-muted-foreground tabular-nums">{n}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+const SHORT_SOURCE: Record<string, string> = { "Personal assistant": "PA", "Virtual Workspace": "Workspace" };
 
 function CanvasButton({ label, onClick, children }: { label: string; onClick(): void; children: React.ReactNode }) {
   return (
@@ -385,7 +408,8 @@ function CanvasButton({ label, onClick, children }: { label: string; onClick(): 
 // ---- the node card -------------------------------------------------------------------------------
 
 const CARD_TONE: Record<string, string> = {
-  running: "border-border hover:border-border-strong",
+  // Alive: the accent on the border, the dot pulsing. The fill stays white; amber is the only filled node.
+  running: "border-status-running/45 hover:border-status-running/80",
   waiting: "border-status-attention-border bg-status-attention-subtle hover:border-status-attention",
   failed: "border-status-failed/50 hover:border-status-failed",
   pending: "border-dashed border-border-strong",

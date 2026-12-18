@@ -246,12 +246,15 @@
   }
 }
 
+/* Only running dots pulse, so the ring is the running colour. (`currentColor` in a keyframe does not
+   interpolate in Chrome: the ring jumped from nothing to nothing and never showed.) */
 @keyframes status-pulse {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 35%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--status-running) 55%, transparent);
   }
+  70%,
   100% {
-    box-shadow: 0 0 0 5px transparent;
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--status-running) 0%, transparent);
   }
 }
 @utility animate-status-pulse {

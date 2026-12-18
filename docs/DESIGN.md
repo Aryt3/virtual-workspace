@@ -80,10 +80,10 @@ Never show developer copy to users ("module isn't running"). Empty states: centr
 
 - Tree: left-to-right tidy layout (32px between levels, so three levels fit at 100% on a 1440px screen), fit-view with minimum zoom 0.8, pan beyond that. Dot grid `#E4E4E7`. Zoom controls bottom-left.
 - Node, 220x72, white, 1px border, 8 radius. Line 1: status indicator, name 14/500, source icon right. Line 2: the "now" summary, 13px muted, one line. Goal lives in the inspector and a hover card. Status shown once.
-- Node states: running = accent dot with soft pulse; needs input = amber border, amber fill, "Needs you" badge (the only filled node); failed = red dot and border; done = green check, name in secondary text (never faded by opacity: it must stay readable at 80% zoom); pending = dashed border, grey dot; paused/stopped = grey icon.
+- Node states: running = accent border and an accent dot with a visible pulse; needs input = amber border, amber fill, "Needs you" badge (the only filled node); failed = red dot and border; done = green check, name in secondary text (never faded by opacity: it must stay readable at 80% zoom); pending = dashed border, grey dot; paused/stopped = grey icon.
 - Edges: 1.5px `#D4D4D8` smooth-step, rounded corners; only edges into running nodes are accent with the animated dash.
 - Depth: toggle group "1 · 2 · 3 · All" in the canvas toolbar, plus a chevron per node to collapse its subtree; keep the "+3" pill on collapsed nodes.
-- Status counts are clickable chips that pan to the matching node.
+- Status counts are clickable chips that pan to the matching node. A small legend next to the zoom controls counts the agents per source (Docker, Dots, Grok, PA).
 - Inspector, nothing selected: tabs Activity (log), Preview (iframe at panel width, open in new tab), Details. "Message the lead agent" composer pinned at the bottom.
 - Inspector, node selected: name, source, status, role; Goal and Now in full; that agent's log; if it is waiting, the decision with answer buttons right there.
 - Empty: centred icon, "No agents yet", one sentence, Deploy.
