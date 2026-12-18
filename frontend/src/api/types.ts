@@ -46,6 +46,7 @@ export interface AuthConfig {
   dev_mode: boolean;
   demo_users: { id: ID; name: string; expertise: string[] }[]; // dev mode only: one-click login
   min_password: number;
+  invite_required?: boolean; // sign-up asks for a code
 }
 
 export interface AuthResult {

@@ -115,6 +115,7 @@ class SignupIn(BaseModel):
     password: str
     name: str
     email: str | None = None
+    invite_code: str | None = None
 
 
 class LoginIn(BaseModel):
@@ -143,11 +144,20 @@ async def config(session: AsyncSession = Depends(get_session)) -> dict:
     if settings.dev_mode:
         users = (await session.scalars(select(User).order_by(User.name))).all()
         demo = [{"id": u.id, "name": u.name, "expertise": u.expertise} for u in users]
-    return {"dev_mode": settings.dev_mode, "demo_users": demo, "min_password": MIN_PASSWORD}
+    return {
+        "dev_mode": settings.dev_mode,
+        "demo_users": demo,
+        "min_password": MIN_PASSWORD,
+        "invite_required": bool(settings.signup_code),
+    }
 
 
 @router.post("/signup")
 async def signup(body: SignupIn, session: AsyncSession = Depends(get_session)) -> dict:
+    if settings.signup_code and not secrets.compare_digest(
+        (body.invite_code or "").strip().encode(), settings.signup_code.encode()
+    ):
+        raise HTTPException(403, "That invite code is not valid")
     username = body.username.strip().lower()
     if not USERNAME_RE.match(username):
         raise HTTPException(422, "Username: 3-32 characters, letters, digits, dot, dash or underscore")

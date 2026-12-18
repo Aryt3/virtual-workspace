@@ -112,7 +112,7 @@ const q = (params: Record<string, string | number | boolean | undefined | null>)
 export const api = {
   // auth
   authConfig: () => request<AuthConfig>("GET", "/api/auth/config"),
-  signup: (body: { username: string; password: string; name: string; email?: string }) =>
+  signup: (body: { username: string; password: string; name: string; email?: string; invite_code?: string }) =>
     request<AuthResult>("POST", "/api/auth/signup", body),
   login: (body: { username: string; password: string }) => request<AuthResult>("POST", "/api/auth/login", body),
   devLogin: (user_id: ID) => request<AuthResult>("POST", "/api/auth/dev-login", { user_id }),

@@ -108,3 +108,14 @@ async def test_share_link_works_without_login_and_hides_contact_details(client, 
     assert "+440000000000" not in shared.text and "@" not in shared.text
     assert (await client.get(f"/api/shared/{token}/log")).json() == []
     assert (await client.get("/api/shared/nope/log")).status_code == 404
+
+
+async def test_signup_needs_the_invite_code_when_one_is_set(client, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "signup_code", "let-me-in")
+    assert (await client.get("/api/auth/config")).json()["invite_required"] is True
+    body = {"username": "newbie", "password": "correct horse battery", "name": "New Person"}
+    assert (await client.post("/api/auth/signup", json=body)).status_code == 403
+    assert (await client.post("/api/auth/signup", json={**body, "invite_code": "wrong"})).status_code == 403
+    assert (await client.post("/api/auth/signup", json={**body, "invite_code": "let-me-in"})).status_code == 200
