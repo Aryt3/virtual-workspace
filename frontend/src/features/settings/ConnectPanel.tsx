@@ -1,9 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type CSSProperties } from "react";
-import { api, isMissing, request } from "../api/client";
-import { keys } from "../api/hooks";
-import type { User } from "../api/types";
-import { useMe } from "../session";
+import { api, isMissing, request } from "@/api/client";
+import type { User } from "@/api/types";
+import { useMe, useSession } from "@/session";
 
 /** Settings panel for connecting an outside assistant (a dot or a Grok Bot) to this user's PA inbox.
  *  Self-contained: talks to /api/connect/* directly and only uses the shared panel/button/field styles. */
@@ -82,7 +81,7 @@ export function ConnectPanel() {
         <h2>Outside assistant</h2>
         <p className="muted">
           {isMissing(info.error)
-            ? "The connect module isn't running on this backend, so only the built-in assistant is available."
+            ? "Only the built-in assistant is available right now."
             : (info.error as Error).message}
         </p>
       </section>
@@ -196,14 +195,14 @@ export function ConnectPanel() {
 
 /** Optional: a Grok routine's webhook trigger, so the workspace can tell the bot to check its inbox now. */
 function GrokWebhook({ me }: { me: User }) {
-  const qc = useQueryClient();
+  const { setMe } = useSession();
   const config = (me.pa_config ?? {}) as Record<string, unknown>;
   const [url, setUrl] = useState(typeof config.webhook_url === "string" ? config.webhook_url : "");
   const [key, setKey] = useState(typeof config.webhook_key === "string" ? config.webhook_key : "");
   const urlOk = url === "" || /^https?:\/\/\S+$/.test(url);
   const save = useMutation({
     mutationFn: () => api.patchUser(me.id, { pa_config: { ...config, webhook_url: url.trim(), webhook_key: key.trim() } }),
-    onSuccess: (u) => qc.setQueryData<User[]>(keys.users, (l) => l?.map((x) => (x.id === u.id ? u : x))),
+    onSuccess: setMe,
   });
   return (
     <form

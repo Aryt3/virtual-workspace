@@ -1,23 +1,18 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, isMissing } from "../api/client";
-import { keys, useUsers } from "../api/hooks";
-import type { PaKind, User } from "../api/types";
-import { ConnectPanel } from "../components/ConnectPanel";
-import { Avatar } from "../components/ui";
-import { useMe } from "../session";
+import { api, isMissing } from "@/api/client";
+import { keys, useUsers } from "@/api/hooks";
+import type { PaKind, User } from "@/api/types";
+import { ConnectPanel } from "./ConnectPanel";
+import { Avatar } from "@/legacy/ui";
+import { PageHeader, TimeSelect, TimeZoneSelect } from "@/components/app";
+import { Button } from "@/components/ui/button";
+import { LegacyPage } from "@/legacy/LegacyPage";
+import { useMe, useSession } from "@/session";
 
 const E164 = /^\+[1-9]\d{6,14}$/;
-const ZONES: string[] = (() => {
-  try {
-    return (Intl as unknown as { supportedValuesOf(k: string): string[] }).supportedValuesOf("timeZone");
-  } catch {
-    return ["Europe/Vienna", "Europe/London", "Europe/Berlin", "America/New_York", "UTC"];
-  }
-})();
-
 const PA_KINDS: { id: PaKind; label: string; note: string }[] = [
-  { id: "builtin", label: "Built-in", note: "Reads the calendar you keep in Workbench." },
+  { id: "builtin", label: "Built-in", note: "Reads the calendar you keep in Virtual Workspace." },
   { id: "dots", label: "Dots", note: "Your Dots assistant answers for you." },
   { id: "grok", label: "Grok", note: "Your Grok assistant answers for you." },
 ];
@@ -26,10 +21,10 @@ export function SettingsPage() {
   const me = useMe();
   const users = useUsers();
   return (
+    // Ported from the old UI as is; phase two rebuilds this screen on the design system.
+    <LegacyPage>
     <div className="settings">
-      <div className="page-head">
-        <h1>Team &amp; settings</h1>
-      </div>
+      <PageHeader title="Settings" className="mb-4" />
       <div className="settings-grid">
         <ProfileForm key={me.id + me.created_at} me={me} />
         <div className="settings-side">
@@ -61,11 +56,12 @@ export function SettingsPage() {
         </div>
       </div>
     </div>
+    </LegacyPage>
   );
 }
 
 function ProfileForm({ me }: { me: User }) {
-  const qc = useQueryClient();
+  const { setMe } = useSession();
   const [expertise, setExpertise] = useState<string[]>(me.expertise);
   const [tag, setTag] = useState("");
   const [phone, setPhone] = useState(me.phone_number ?? "");
@@ -85,7 +81,7 @@ function ProfileForm({ me }: { me: User }) {
         work_end: end,
         pa_kind: pa,
       }),
-    onSuccess: (u) => qc.setQueryData<User[]>(keys.users, (l) => l?.map((x) => (x.id === u.id ? u : x))),
+    onSuccess: setMe,
   });
 
   const addTag = () => {
@@ -149,22 +145,15 @@ function ProfileForm({ me }: { me: User }) {
       <div className="field-row">
         <label className="field">
           <span>Time zone</span>
-          <select value={tz} onChange={(e) => setTz(e.target.value)}>
-            {!ZONES.includes(tz) && <option value={tz}>{tz}</option>}
-            {ZONES.map((z) => (
-              <option key={z} value={z}>
-                {z}
-              </option>
-            ))}
-          </select>
+          <TimeZoneSelect value={tz} onChange={setTz} />
         </label>
         <label className="field">
           <span>Work starts</span>
-          <input type="time" value={start} onChange={(e) => setStart(e.target.value)} />
+          <TimeSelect value={start} onChange={setStart} aria-label="Work starts" className="w-full" />
         </label>
         <label className="field">
           <span>Work ends</span>
-          <input type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
+          <TimeSelect value={end} onChange={setEnd} aria-label="Work ends" className="w-full" />
         </label>
       </div>
 
@@ -186,9 +175,7 @@ function ProfileForm({ me }: { me: User }) {
       <div className="form-foot">
         {save.isSuccess && !save.isPending && <span className="ok">Saved</span>}
         {save.isError && <span className="error">{(save.error as Error).message}</span>}
-        <button className="btn btn-primary" disabled={!phoneOk || save.isPending}>
-          {save.isPending ? "Saving…" : "Save changes"}
-        </button>
+        <Button disabled={!phoneOk || save.isPending}>{save.isPending ? "Saving…" : "Save changes"}</Button>
       </div>
     </form>
   );
@@ -204,7 +191,7 @@ function PhoneStatusPanel() {
       <h2>Phone connector</h2>
       {status.isError ? (
         <p className="muted">
-          {isMissing(status.error) ? "The phone module isn't running on this backend, so questions stay in the app." : (status.error as Error).message}
+          {isMissing(status.error) ? "Texts and calls are off, so questions stay in the app." : (status.error as Error).message}
         </p>
       ) : !s ? (
         <p className="muted">Loading…</p>
