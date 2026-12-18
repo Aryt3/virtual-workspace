@@ -4,18 +4,21 @@ os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 
 
 @pytest.fixture
-async def client():
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+async def client(tmp_path):
+    """App on a fresh file database, one connection per session like production.
 
+    A shared in-memory connection lets one session's rollback discard another's uncommitted write,
+    which breaks any module that runs background tasks.
+    """
     from app.core import db
 
-    # One shared in-memory database per test.
     db.engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:", poolclass=StaticPool, connect_args={"check_same_thread": False}
+        f"sqlite+aiosqlite:///{tmp_path / 'test.db'}", poolclass=NullPool, connect_args={"timeout": 30}
     )
     db.SessionLocal.configure(bind=db.engine)
     from app.main import app
