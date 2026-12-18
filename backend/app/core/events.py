@@ -43,10 +43,8 @@ async def subscribe(topics: list[str]) -> AsyncIterator[dict]:
 router = APIRouter(prefix="/api/events", tags=["events"])
 
 
-@router.get("/stream")
-async def stream(request: Request, topics: str = Query("global")) -> StreamingResponse:
-    """SSE. `topics` is comma-separated, e.g. `project:abc,user:xyz`."""
-    topic_list = [t for t in topics.split(",") if t]
+def sse_response(request: Request, topic_list: list[str]) -> StreamingResponse:
+    """An SSE response following the given topics. Modules use this to offer a stream scoped to what they allow."""
 
     async def gen():
         # Read the queue directly: wrapping `anext(subscribe(...))` in wait_for would cancel the generator on
@@ -69,3 +67,9 @@ async def stream(request: Request, topics: str = Query("global")) -> StreamingRe
                 _subscribers[topic].discard(queue)
 
     return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/stream")
+async def stream(request: Request, topics: str = Query("global")) -> StreamingResponse:
+    """SSE. `topics` is comma-separated, e.g. `project:abc,user:xyz`."""
+    return sse_response(request, [t for t in topics.split(",") if t])

@@ -84,3 +84,27 @@ async def test_dev_mode_keeps_header_auth_and_demo_login(client):
     assert config["dev_mode"] and config["demo_users"][0]["id"] == user["id"]
     token = (await client.post("/api/auth/dev-login", json={"user_id": user["id"]})).json()["token"]
     assert (await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})).status_code == 200
+
+
+async def test_share_link_works_without_login_and_hides_contact_details(client, prod):
+    from app.core.db import SessionLocal
+    from app.core.models import Project, Task
+
+    account = await signup(client)
+    auth = {"Authorization": f"Bearer {account['token']}"}
+    await client.patch(f"/api/users/{account['user']['id']}", json={"phone_number": "+440000000000"}, headers=auth)
+    async with SessionLocal() as session:
+        project = Project(name="P")
+        session.add(project)
+        await session.flush()
+        task = Task(project_id=project.id, title="T", assignee_id=account["user"]["id"])
+        session.add(task)
+        await session.commit()
+        task_id = task.id
+    token = (await client.post(f"/api/tasks/{task_id}/share", headers=auth)).json()["token"]
+    shared = await client.get(f"/api/shared/{token}")
+    assert shared.status_code == 200
+    assert shared.json()["people"] == [{"id": account["user"]["id"], "name": "Ada"}]
+    assert "+440000000000" not in shared.text and "@" not in shared.text
+    assert (await client.get(f"/api/shared/{token}/log")).json() == []
+    assert (await client.get("/api/shared/nope/log")).status_code == 404

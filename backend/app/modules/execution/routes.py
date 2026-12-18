@@ -3,13 +3,15 @@
 import secrets
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent_tree import upsert_node
 from app.core.db import get_session
+from app.core.events import sse_response
 from app.core.models import NODE_STATUSES, AgentNode, Project, Task, User, to_dict
 from app.core.users import current_user
 
@@ -258,8 +260,34 @@ async def shared_view(token: str, session: Db) -> dict:
     run_data = None
     if run:
         run_data = {k: v for k, v in to_dict(run).items() if k not in ("container_id", "preview_port")}
-    return {
-        "task": to_dict(task),
-        "run": run_data,
-        "nodes": with_depth(await _task_nodes(session, share.task_id)),
-    }
+    nodes = await _task_nodes(session, share.task_id)
+    # Names only: an outsider must not get the team's emails or phone numbers.
+    people_ids = {task.assignee_id, run.user_id if run else None, *(n.owner_user_id for n in nodes)} - {None}
+    people = [{"id": u.id, "name": u.name} for u in [await session.get(User, i) for i in people_ids] if u]
+    return {"task": to_dict(task), "run": run_data, "nodes": with_depth(nodes), "people": people}
+
+
+async def _shared_task_id(session: AsyncSession, token: str) -> str:
+    share = await session.get(ExecutionShare, token)
+    if not share:
+        raise HTTPException(404, "Share link not found")
+    return share.task_id
+
+
+@router.get("/shared/{token}/events")
+async def shared_events(token: str, request: Request, session: Db) -> StreamingResponse:
+    """Live updates for a shared task, and only that task."""
+    return sse_response(request, [f"task:{await _shared_task_id(session, token)}"])
+
+
+@router.get("/shared/{token}/log")
+async def shared_log(token: str, session: Db, after: int = 0) -> list[dict]:
+    run = await _latest_run(session, await _shared_task_id(session, token))
+    if not run:
+        return []
+    query = (
+        select(ExecutionRunLog)
+        .where(ExecutionRunLog.run_id == run.id, ExecutionRunLog.seq > after)
+        .order_by(ExecutionRunLog.seq)
+    )
+    return [log_dict(entry) for entry in (await session.scalars(query)).all()]
