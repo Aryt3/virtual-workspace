@@ -174,6 +174,15 @@ class RunManager:
             await session.commit()
             return run.id
 
+    async def _runs_with_container(self, task_id: str, except_id: str) -> list[str]:
+        async with db.SessionLocal() as session:
+            query = select(ExecutionRun.id).where(
+                ExecutionRun.task_id == task_id,
+                ExecutionRun.id != except_id,
+                ExecutionRun.container_id.is_not(None),
+            )
+            return list((await session.scalars(query)).all())
+
     # ---- persistence helpers -------------------------------------------------------------------------
 
     @_serialized
@@ -238,6 +247,10 @@ class RunManager:
 
     async def deploy(self, task: Task, project: Project, user_id: str) -> dict:
         run_id = await self._create_run(task.id, project.id, user_id)
+        # "Deploy again": an earlier, finished run may still hold its container for the preview. The new
+        # run replaces it, so that container goes first instead of staying up with nobody to stop it.
+        for old_id in await self._runs_with_container(task.id, run_id):
+            await self.stop(old_id)
 
         rs = RunState(
             run_id=run_id,

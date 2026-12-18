@@ -732,6 +732,23 @@ async def test_share_stream_hides_the_container_like_the_shared_view(client, env
     assert set(event["data"]) == set((await client.get(f"/api/shared/{token}")).json()["run"])
 
 
+async def test_deploy_again_removes_the_finished_runs_container(client, env):
+    env.script(Lead=[say("Done.")])
+    first = await env.deploy()
+    await env.wait_status(first["id"], "done")
+    assert env.sandbox.removed == [] and (await client.get(f"/api/runs/{first['id']}")).json()["preview_live"]
+
+    env.script(Lead=[say("Done again.")])
+    second = await env.deploy()
+    # The first run's container is gone before the second run starts its own; the first run stays done.
+    assert env.sandbox.removed == [f"container-{first['id'][:6]}"]
+    await env.wait_status(second["id"], "done")
+    old = (await client.get(f"/api/runs/{first['id']}")).json()
+    assert old["status"] == "done" and old["preview_live"] is False and old["preview_url"] is None
+    assert (await client.get(f"/api/runs/{second['id']}")).json()["preview_live"] is True
+    assert env.sandbox.removed == [f"container-{first['id'][:6]}"]
+
+
 def test_truncate_keeps_head_and_tail():
     text = "a" * 50 + "b" * 50
     out = truncate(text, 20)
