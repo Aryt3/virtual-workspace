@@ -4,7 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { useInbox, useTask, useUserMap } from "@/api/hooks";
 import type { Decision } from "@/api/types";
-import { DecisionActions, DecisionContextLink, decisionKind, EmptyState, formatAgo, formatDateTime, formatRange, StatusBadge, UserAvatarGroup, UserLabel } from "@/components/app";
+import { DecisionActions, DecisionContextLink, decisionKind, EmptyState, PageHeader, formatAgo, formatDateTime, formatRange, StatusBadge, UserAvatarGroup, UserLabel } from "@/components/app";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/session";
@@ -32,10 +32,7 @@ export function InboxPage() {
   return (
     <div className="grid h-full grid-cols-[minmax(320px,400px)_minmax(0,1fr)]">
       <section aria-label="Waiting on you" className="flex min-h-0 flex-col border-r">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
-          <h1 className="type-section">Inbox</h1>
-          <span className="type-meta text-muted-foreground tabular-nums">{items.length}</span>
-        </header>
+        <PageHeader title="Inbox" meta={<span className="type-meta text-muted-foreground tabular-nums">{items.length}</span>} className="h-14 shrink-0 border-b px-4" />
         <ul className="min-h-0 flex-1 overflow-y-auto">
           {items.map((d) => (
             <li key={d.id}>

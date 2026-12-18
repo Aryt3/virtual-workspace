@@ -1,12 +1,10 @@
 import { ChevronLeft, ChevronRight, Lock, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { PageActions, RequestMeetingDialog } from "@/components/app";
+import { PageActions, RequestMeetingDialog, SegmentedControl } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useMe } from "@/session";
 import { useMyMeetings } from "./data";
@@ -137,21 +135,25 @@ export function CalendarPage() {
 
           <div className="ml-auto flex items-center gap-2">
             {view === "mine" && (
-              <ToggleGroup type="single" variant="outline" value={span} onValueChange={(v) => v && update({ span: v as Span })} aria-label="Range">
-                <ToggleGroupItem value="day" className="px-3">
-                  Day
-                </ToggleGroupItem>
-                <ToggleGroupItem value="week" className="px-3">
-                  Week
-                </ToggleGroupItem>
-              </ToggleGroup>
+              <SegmentedControl
+                value={span}
+                onChange={(v) => update({ span: v })}
+                aria-label="Range"
+                options={[
+                  { value: "day", label: "Day" },
+                  { value: "week", label: "Week" },
+                ]}
+              />
             )}
-            <Tabs value={view} onValueChange={(v) => update({ view: v as View })}>
-              <TabsList>
-                <TabsTrigger value="mine">My week</TabsTrigger>
-                <TabsTrigger value="team">Team</TabsTrigger>
-              </TabsList>
-            </Tabs>
+            <SegmentedControl
+              value={view}
+              onChange={(v) => update({ view: v })}
+              aria-label="Whose calendar"
+              options={[
+                { value: "mine", label: "My week" },
+                { value: "team", label: "Team" },
+              ]}
+            />
           </div>
         </div>
         <p className="type-small flex items-center gap-1.5 text-muted-foreground">

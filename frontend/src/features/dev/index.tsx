@@ -28,6 +28,7 @@ import {
   UserAvatar,
   UserAvatarGroup,
   UserLabel,
+  DurationToggle,
 } from "@/components/app";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,7 +37,6 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { PA_KINDS } from "@/features/auth/Setup";
 
 /*
@@ -114,6 +114,7 @@ export function KitPage() {
   const [tags, setTags] = useState(["react", "accessibility"]);
   const [tz, setTz] = useState("Europe/Vienna");
   const [time, setTime] = useState("09:00");
+  const [duration, setDuration] = useState(30);
   const [pa, setPa] = useState<PaKind>("builtin");
   const now = Date.now();
   const sample = new Date("2026-12-22T09:00:00Z");
@@ -187,13 +188,7 @@ export function KitPage() {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Input placeholder="Task title" className="w-56" />
-          <ToggleGroup type="single" defaultValue="30" variant="outline">
-            {["15", "30", "45", "60"].map((n) => (
-              <ToggleGroupItem key={n} value={n} className="px-3 font-mono">
-                {n}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+          <DurationToggle value={duration} onChange={setDuration} />
           <Tabs defaultValue="activity">
             <TabsList>
               <TabsTrigger value="activity">Activity</TabsTrigger>

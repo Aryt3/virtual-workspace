@@ -5,11 +5,10 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "@/api/client";
 import { isActiveRun, keys, useUserMap } from "@/api/hooks";
 import type { Run } from "@/api/types";
-import { EmptyState, formatDateTime, PageHeader, StatusDot, statusInfo, UserLabel } from "@/components/app";
+import { EmptyState, formatDateTime, PageHeader, SegmentedControl, StatusDot, statusInfo, UserLabel } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { RunChip } from "@/features/task/Header";
 import { STATUS_ORDER } from "@/features/task/tree";
@@ -72,10 +71,15 @@ export function AgentsPage() {
   return (
     <div className="grid gap-4 p-6">
       <PageHeader title="Agents" description={activeCount === 0 ? "Nothing is running right now." : activeCount === 1 ? "1 run is active." : `${activeCount} runs are active.`}>
-        <ToggleGroup type="single" variant="outline" value={filter} onValueChange={(v) => v && setFilter(v as "all" | "active")} aria-label="Which runs to show">
-          <ToggleGroupItem value="all">All</ToggleGroupItem>
-          <ToggleGroupItem value="active">Active</ToggleGroupItem>
-        </ToggleGroup>
+        <SegmentedControl
+          value={filter}
+          onChange={setFilter}
+          aria-label="Which runs to show"
+          options={[
+            { value: "all", label: "All" },
+            { value: "active", label: "Active" },
+          ]}
+        />
       </PageHeader>
 
       <div className="overflow-hidden rounded-lg border">

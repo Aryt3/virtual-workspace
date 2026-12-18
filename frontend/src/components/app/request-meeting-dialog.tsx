@@ -11,14 +11,18 @@ import { Calendar } from "@/components/ui/calendar";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { dayKey, formatRange } from "@/lib/time";
 import { useCurrentProject, useMe } from "@/session";
-import { ChoiceCards, type ChoiceCardOption } from "./form-controls";
+import { ChoiceCards, SegmentedControl, type ChoiceCardOption } from "./form-controls";
 import { addDays, dayLabel, fromPicker, today, toPicker, windowOf } from "./meeting-window";
 import { PeoplePicker } from "./people-picker";
 
 const DURATIONS = [15, 30, 45, 60];
+
+/** Meeting length in minutes. The only duration control: use it wherever a length is picked. */
+export function DurationToggle({ value, onChange }: { value: number; onChange(next: number): void }) {
+  return <SegmentedControl mono value={String(value)} onChange={(v) => onChange(Number(v))} aria-label="Duration in minutes" options={DURATIONS.map((n) => ({ value: String(n), label: String(n), "aria-label": `${n} minutes` }))} />;
+}
 const MODES: ChoiceCardOption<MeetingMode>[] = [
   { value: "brokered", label: "Brokered", description: "The manager asks each PA privately." },
   { value: "channel", label: "Room", description: "PAs and people settle it in one room." },
@@ -120,13 +124,7 @@ export function RequestMeetingDialog({ open, onOpenChange, defaults }: { open: b
 
           <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-4">
             <Field label="Duration">
-              <ToggleGroup type="single" variant="outline" value={String(duration)} onValueChange={(v) => v && setDuration(Number(v))} aria-label="Duration in minutes">
-                {DURATIONS.map((n) => (
-                  <ToggleGroupItem key={n} value={String(n)} className="px-3 font-mono data-[state=on]:bg-primary data-[state=on]:text-primary-foreground" aria-label={`${n} minutes`}>
-                    {n}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
+              <DurationToggle value={duration} onChange={setDuration} />
             </Field>
             <Field label="Window">
               <Popover open={picking} onOpenChange={setPicking}>

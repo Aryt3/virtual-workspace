@@ -100,7 +100,7 @@ Never show developer copy to users ("module isn't running"). Empty states: centr
 - Room: a plain chat, rows as above. A PA is its owner's avatar with a small bot badge and "for Mara" in muted text; humans have plain avatars. Composer pinned. Button to create a standalone room.
 - Request a meeting is a dialog: title; duration toggle group (15/30/45/60); participants as avatar multi-select; window as a date-range picker; mode as two radio cards with one line each. On submit, open the new meeting's detail so it negotiates live in view.
 
-**Calendar** (`/calendar`, tabs "My week" and "Team"). Header: Today, previous/next, range label, Day/Week toggle, "Request a meeting".
+**Calendar** (`/calendar`, views "My week" and "Team", switched with the segmented control). Header: Today, previous/next, range label, Day/Week toggle, "Request a meeting".
 
 - My week: time grid 07:00–20:00, hours outside my working hours tinted, accent current-time line. My own events in full detail as accent-tinted blocks with a 2px accent left bar; click opens a popover.
 - Meetings on my week: scheduled = solid accent block with participant avatars; confirming = amber dashed outline with hatched amber fill, "Hold · awaiting confirmation", popover with Confirm / Decline (the `meeting_confirm` decision) and a link to the transcript; collecting = a chip in the all-day row spanning the search window.
@@ -119,4 +119,5 @@ Never show developer copy to users ("module isn't running"). Empty states: centr
 - Task view: Resizable, Tabs, ToggleGroup, HoverCard, ScrollArea, Textarea, AlertDialog (Stop).
 - Inbox: Badge, Button, Popover + Command, Input.
 - Meetings: Dialog, ToggleGroup, RadioGroup, Calendar + Popover (date range).
+- One segmented control (`SegmentedControl` in `components/app`, an outline ToggleGroup, grey fill on the selected value) for every switch between a few views or values: Day/Week, My week/Team, All/Active, HTTPS/MCP, the meeting duration (`DurationToggle`). Tabs are only for panels of content (the task inspector).
 - Settings: Input, Select, Switch, RadioGroup cards, Progress, AlertDialog, Table.

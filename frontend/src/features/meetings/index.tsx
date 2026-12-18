@@ -5,7 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { keys, useInbox, useUserMap } from "@/api/hooks";
 import type { Channel, ID, Meeting } from "@/api/types";
-import { EmptyState, formatRange, PageActions, RequestMeetingDialog, StatusBadge, UserAvatarGroup } from "@/components/app";
+import { EmptyState, formatRange, PageActions, PageHeader, RequestMeetingDialog, StatusBadge, UserAvatarGroup } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLive } from "@/live/useLive";
@@ -117,10 +117,7 @@ export function MeetingsPage() {
     <div className="grid h-full grid-cols-[22rem_minmax(0,1fr)]">
       {actions}
       <section aria-label="Meetings and rooms" className="flex min-h-0 flex-col border-r">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
-          <h1 className="type-section">Meetings</h1>
-          {!loading && <span className="type-meta text-muted-foreground tabular-nums">{items.length}</span>}
-        </header>
+        <PageHeader title="Meetings" meta={!loading && <span className="type-meta text-muted-foreground tabular-nums">{items.length}</span>} className="h-14 shrink-0 border-b px-4" />
         {loading ? (
           <div className="grid gap-2 p-4" aria-busy>
             {[0, 1, 2].map((i) => (

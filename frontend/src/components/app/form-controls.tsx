@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 
 /*
@@ -141,6 +142,37 @@ export function TimeZoneSelect({ value, onChange, id, className }: { value: stri
         </Command>
       </PopoverContent>
     </Popover>
+  );
+}
+
+// ---- segmented control -------------------------------------------------------------------
+
+export interface Segment<T extends string> {
+  value: T;
+  label: string;
+  /** For labels that are only a number or a glyph. */
+  "aria-label"?: string;
+}
+
+/**
+ * The one segmented control: a few exclusive values in a row (Day / Week, My week / Team, 15 / 30 / 45 / 60).
+ * Every switch between views or values of this kind uses it, so they all look the same. One value is always on.
+ * Tabs are for panels of content (the task inspector), not for this.
+ */
+export function SegmentedControl<T extends string>({ value, onChange, options, mono, className, ...rest }: { value: T; onChange: (next: T) => void; options: Segment<NoInfer<T>>[]; /** Digits only. */ mono?: boolean; className?: string; "aria-label": string }) {
+  return (
+    <ToggleGroup data-slot="segmented-control" type="single" variant="outline" value={value} onValueChange={(v) => v && onChange(v as T)} aria-label={rest["aria-label"]} className={className}>
+      {options.map((o) => (
+        <ToggleGroupItem
+          key={o.value}
+          value={o.value}
+          aria-label={o["aria-label"]}
+          className={cn("px-3 font-normal text-muted-foreground data-[state=on]:bg-accent data-[state=on]:font-medium data-[state=on]:text-foreground", mono && "font-mono tabular-nums")}
+        >
+          {o.label}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
   );
 }
 

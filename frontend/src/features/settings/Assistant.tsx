@@ -4,13 +4,12 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { isMissing, request } from "@/api/client";
 import type { PaKind, User } from "@/api/types";
-import { formatDateTime, SourceIcon, StatusBadge } from "@/components/app";
+import { formatDateTime, SegmentedControl, SourceIcon, StatusBadge } from "@/components/app";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PA_KINDS } from "@/features/auth/Setup";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/session";
@@ -235,12 +234,15 @@ function Connection({ me, info }: { me: User; info: Instructions }) {
 
       <Group title={`Instructions for your ${name}`} description="Paste this into your assistant once. It tells it where its inbox is and how to answer.">
         <div className="flex items-center gap-2">
-          <Tabs value={variant} onValueChange={(v) => setVariant(v as "http" | "mcp")}>
-            <TabsList>
-              <TabsTrigger value="http">HTTPS</TabsTrigger>
-              <TabsTrigger value="mcp">MCP</TabsTrigger>
-            </TabsList>
-          </Tabs>
+          <SegmentedControl
+            value={variant}
+            onChange={setVariant}
+            aria-label="How your assistant connects"
+            options={[
+              { value: "http", label: "HTTPS" },
+              { value: "mcp", label: "MCP" },
+            ]}
+          />
           <span className="type-small min-w-0 flex-1 truncate text-muted-foreground">
             {variant === "http" ? "For any assistant that can make web requests." : "For an assistant that can add a custom MCP server."}
           </span>
