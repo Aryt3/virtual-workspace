@@ -22,7 +22,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { describeStep, RunLog } from "./RunLog";
+import { Fold, RunLog } from "./RunLog";
+import { describeStep } from "./steps";
 import { ancestry, nowLine, type TreeModel } from "./tree";
 
 type Person = { id: ID; name: string };
@@ -142,7 +143,7 @@ function Overview({ task, run, tree, log, people, decisions, onSelect, readOnly 
         <Preview run={run} />
       </TabsContent>
 
-      <TabsContent value="details" className="min-h-0 overflow-y-auto">
+      <TabsContent value="details" className="min-h-0 overflow-y-auto [scrollbar-width:thin]">
         <Details task={task} run={run} tree={tree} people={people} />
       </TabsContent>
     </Tabs>
@@ -156,8 +157,14 @@ function Preview({ run }: { run: Run | null }) {
     return (
       <EmptyState
         icon={MonitorPlay}
-        title="No preview yet"
-        description={run && run.status !== "stopped" && run.status !== "failed" ? "It appears here as soon as the lead agent has the app running." : "A running app shows up here once agents are deployed."}
+        title={run && !["starting", "running", "waiting", "paused"].includes(run.status) ? "No preview" : "No preview yet"}
+        description={
+          !run
+            ? "A running app shows up here once agents are deployed."
+            : ["starting", "running", "waiting", "paused"].includes(run.status)
+              ? "It appears here as soon as the lead agent has the app running."
+              : "The run is over and its preview was shut down. Deploy again to bring it back."
+        }
       />
     );
   const external = !url.startsWith("data:");
@@ -197,8 +204,8 @@ function Details({ task, run, tree, people }: Pick<InspectorProps, "task" | "run
   const sources = new Map<string, number>();
   for (const a of agents) sources.set(a.source, (sources.get(a.source) ?? 0) + 1);
   return (
-    <div className="grid gap-6 p-4">
-      <section className="grid gap-2">
+    <div className="grid grid-cols-1 gap-6 p-4">
+      <section className="grid grid-cols-1 gap-2">
         <h2 className="type-title">Task</h2>
         {task.description ? (
           <p className="type-small whitespace-pre-wrap text-foreground-secondary">{task.description}</p>
@@ -289,8 +296,11 @@ function AgentDetail({ agent, tree, log, people, decisions, onSelect, readOnly }
   const decision = decisions.find((d) => d.context.node_id === agent.id);
   const owner = agent.owner_user_id ? people.get(agent.owner_user_id) : undefined;
   const now = nowLine(agent);
+  // The card shows one tidy line; here the agent's own words are kept as written.
+  const full = status === "paused" || status === "waiting" || !agent.summary ? now : agent.summary;
   const activity = typeof agent.meta?.activity === "string" ? agent.meta.activity : "";
-  const step = status === "running" && activity && activity !== now ? describeStep(activity) : null;
+  // An agent that reported progress shows that as "now"; its latest tool call goes underneath.
+  const step = status === "running" && activity && agent.summary && agent.summary !== activity ? describeStep(activity) : null;
   // The answer is on its way: the agent stays "waiting" until the backend hands it over.
   const [answered, setAnswered] = useState<ID | null>(null);
   const own = log.filter((l) => l.node_id === agent.id);
@@ -319,9 +329,9 @@ function AgentDetail({ agent, tree, log, people, decisions, onSelect, readOnly }
         </nav>
       </div>
 
-      <div className="max-h-[60%] shrink-0 overflow-y-auto border-b">
-        <div className="grid gap-4 p-4">
-          <header className="grid gap-1.5">
+      <div className="max-h-[60%] shrink-0 overflow-y-auto border-b [scrollbar-width:thin]">
+        <div className="grid grid-cols-1 gap-4 p-4">
+          <header className="grid grid-cols-1 gap-1.5">
             <div className="flex items-center gap-2">
               <h2 className="type-section min-w-0 flex-1 truncate">{agent.name}</h2>
               <StatusBadge status={status} label={status === "waiting" && !decision ? (readOnly || !owner ? "Waiting for an answer" : `Waiting on ${firstName(owner)}`) : undefined} />
@@ -348,11 +358,11 @@ function AgentDetail({ agent, tree, log, people, decisions, onSelect, readOnly }
 
           {agent.goal && (
             <Field label="Goal">
-              <p className="whitespace-pre-wrap">{agent.goal}</p>
+              <Fold text={agent.goal} lines={4} rich />
             </Field>
           )}
-          <Field label="Now">
-            <p className={cn("whitespace-pre-wrap", !now && "text-muted-foreground")}>{now || "Nothing reported yet."}</p>
+          <Field label={status === "done" ? "Result" : "Now"}>
+            {full ? <Fold text={full} lines={8} rich /> : <p className="text-muted-foreground">Nothing reported yet.</p>}
             {step && (
               <p className="mt-1 flex min-w-0 items-baseline gap-1.5 text-muted-foreground">
                 {step.label && <span className={cn(step.mono ? "shrink-0" : "line-clamp-2")}>{step.label}</span>}
@@ -363,7 +373,7 @@ function AgentDetail({ agent, tree, log, people, decisions, onSelect, readOnly }
 
           {children.length > 0 && (
             <Field label={children.length === 1 ? "1 sub-agent" : `${children.length} sub-agents`}>
-              <ul className="-mx-2 grid">
+              <ul className="-mx-2 grid grid-cols-1">
                 {children.map((c) => (
                   <li key={c.id}>
                     <button
@@ -390,7 +400,7 @@ function AgentDetail({ agent, tree, log, people, decisions, onSelect, readOnly }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <section className="grid gap-1">
+    <section className="grid grid-cols-1 gap-1">
       <h3 className="type-meta text-muted-foreground">{label}</h3>
       <div className="type-small text-foreground-secondary">{children}</div>
     </section>

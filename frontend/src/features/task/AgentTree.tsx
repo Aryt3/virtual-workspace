@@ -223,9 +223,15 @@ function TreeCanvas({ nodes, selectedId, onSelect, needsLabel = NEEDS_YOU, ref }
     if (!focus) return;
     const p = placed.get(focus.id);
     if (!p) return;
-    moved.current = true;
-    void flow.setCenter(p.x + w / 2, p.y + h / 2, { zoom: Math.max(flow.getZoom(), FIT_MIN_ZOOM), duration: 350 });
     setFocus(null);
+    // Already in plain view: leave the canvas where the user has it.
+    const view = flow.getViewport();
+    const left = p.x * view.zoom + view.x;
+    const top = p.y * view.zoom + view.y;
+    const inView = left >= FIT_PADDING && top >= TOOLBAR_SPACE && left + w * view.zoom <= width - FIT_PADDING && top + h * view.zoom <= height - TOOLBAR_SPACE;
+    if (inView) return;
+    moved.current = true;
+    void flow.setCenter(p.x + w / 2, p.y + h / 2, { zoom: Math.max(view.zoom, FIT_MIN_ZOOM), duration: 350 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus, placed]);
 

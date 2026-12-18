@@ -1,5 +1,6 @@
 import type { AgentNode, ID, Run } from "@/api/types";
 import { nodeStatus } from "@/components/app";
+import { stepLine } from "./steps";
 
 /*
  * The agent tree as data: who is under whom, what is visible at the chosen depth, and where each node sits.
@@ -30,8 +31,9 @@ export function nowLine(n: AgentNode): string {
   const status = nodeStatus(n);
   if (status === "paused") return "Paused";
   if (status === "waiting" && activity) return activity.replace(/^Waiting for an answer:\s*/, "");
-  if (n.summary) return n.summary;
-  if (activity) return activity;
+  // Agents write a little Markdown; a one-line card reads better without the marks.
+  if (n.summary && n.summary !== activity) return n.summary.replace(/\*\*|`/g, "");
+  if (activity) return stepLine(activity);
   if (status === "pending") return "Not started";
   return "";
 }
@@ -85,7 +87,10 @@ export function buildTree(nodes: AgentNode[]): TreeModel {
     descendants.set(id, count);
     return count;
   };
-  for (const n of ordered) if (parent.get(n.id) === null) (roots.push(n.id), walk(n.id, 0));
+  // The run's own lead comes first; trees reported from outside follow in the order they appeared.
+  const own = (n: AgentNode) => n.source === "docker" || n.source === "platform";
+  const top = ordered.filter((n) => parent.get(n.id) === null);
+  for (const n of [...top.filter(own), ...top.filter((n) => !own(n))]) (roots.push(n.id), walk(n.id, 0));
   // Anything not reached sits in a parent cycle: show it as a root so no agent disappears.
   for (const n of ordered) {
     if (depth.has(n.id)) continue;

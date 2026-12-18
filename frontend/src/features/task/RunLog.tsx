@@ -4,6 +4,7 @@ import type { AgentNode, ID, RunLogEntry } from "@/api/types";
 import { formatTime } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { describeStep, resultText } from "./steps";
 
 /*
  * The run's log as a compact timeline: time, who, then what they said and did. No bubbles.
@@ -20,48 +21,6 @@ function kindOf(kind: string): Kind {
   if (kind === "tool_result") return "result";
   if (kind === "system" || kind === "user" || kind === "thinking" || kind === "error") return kind;
   return "message";
-}
-
-/** "bash: ls" and friends, as the runner writes them, split into the tool and the rest. */
-function splitTool(text: string): { tool: string; rest: string } | null {
-  const m = /^([a-z_]+): ?([\s\S]*)$/.exec(text);
-  return m ? { tool: m[1], rest: m[2] } : null;
-}
-
-/** One tool call as a person would say it. `mono` is a command or path worth showing verbatim. */
-export function describeStep(text: string): { label: string; mono?: string } {
-  const t = splitTool(text);
-  if (!t) return { label: text };
-  switch (t.tool) {
-    case "bash":
-      return { label: "", mono: t.rest };
-    case "read_file":
-      return { label: "Reading", mono: t.rest };
-    case "write_file":
-      return { label: "Writing", mono: t.rest.replace(/\s*\(\d+ chars\)$/, "") };
-    case "spawn_agent": {
-      const m = /^(.*?) \((.*?)\): ([\s\S]*)$/.exec(t.rest);
-      return { label: m ? `Started ${m[1]}${m[2] ? `, ${m[2]}` : ""}: ${m[3]}` : `Started ${t.rest}` };
-    }
-    case "report_progress":
-      return { label: t.rest };
-    case "ask_human":
-      return { label: `Asked: ${t.rest}` };
-    case "set_preview":
-      return { label: `Opening the preview on port ${t.rest}` };
-    default:
-      return { label: text };
-  }
-}
-
-/** Results that say nothing new ("Noted.", "Wrote 120 characters") stay out of the timeline. */
-function resultText(text: string): string | null {
-  const t = splitTool(text);
-  if (!t) return text;
-  if (t.rest.startsWith("Error:")) return t.rest;
-  if (t.tool === "report_progress" || t.tool === "write_file") return null;
-  if (t.tool === "ask_human") return t.rest.replace(/^The human answered: /, "Answer: ");
-  return t.rest;
 }
 
 interface RunLogProps {
@@ -113,7 +72,7 @@ export function RunLog({ entries, agents, onSelectAgent, userLabel = "You", empt
           atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
           if (atBottom.current) setBehind(false);
         }}
-        className="h-full overflow-y-auto px-4 py-3"
+        className="h-full overflow-y-auto px-4 py-3 [scrollbar-width:thin]"
         role="log"
         aria-label="Activity"
       >
@@ -183,12 +142,15 @@ function Line({ entry }: { entry: RunLogEntry }) {
     case "call": {
       const step = describeStep(entry.text);
       return (
-        <p className="flex min-w-0 items-baseline gap-1.5 text-13 text-foreground-secondary">
-          {step.label && <span className={cn("min-w-0", step.mono ? "shrink-0" : "break-words whitespace-pre-wrap")}>{step.label}</span>}
-          {step.mono && (
-            <Fold text={step.mono} lines={2} className="min-w-0 flex-1 rounded-sm bg-accent px-1.5 font-mono text-xs leading-5 text-foreground" />
-          )}
-        </p>
+        <div className="text-13 text-foreground-secondary">
+          <div className="flex min-w-0 items-baseline gap-1.5">
+            {step.label && <span className={cn("min-w-0", step.mono ? "shrink-0" : "break-words whitespace-pre-wrap")}>{step.label}</span>}
+            {step.mono && (
+              <Fold text={step.mono} lines={2} className="min-w-0 flex-1 rounded-sm bg-accent px-1.5 font-mono text-xs leading-5 text-foreground" />
+            )}
+          </div>
+          {step.detail && <Fold text={step.detail} lines={2} className="text-muted-foreground" />}
+        </div>
       );
     }
     case "result": {
@@ -211,14 +173,14 @@ function Line({ entry }: { entry: RunLogEntry }) {
     case "error":
       return <Fold text={entry.text} lines={4} className="text-13 text-status-failed" />;
     default:
-      return <Fold text={entry.text} lines={8} className="text-13" />;
+      return <Fold text={entry.text} lines={8} rich className="text-13" />;
   }
 }
 
 const CLAMP: Record<number, string> = { 2: "line-clamp-2", 3: "line-clamp-3", 4: "line-clamp-4", 8: "line-clamp-[8]" };
 
 /** Text folded to a few lines; a click opens it when there is more. */
-function Fold({ text, lines, className }: { text: string; lines: 2 | 3 | 4 | 8; className?: string }) {
+export function Fold({ text, lines, rich, className }: { text: string; lines: 2 | 3 | 4 | 8; rich?: boolean; className?: string }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
@@ -233,7 +195,40 @@ function Fold({ text, lines, className }: { text: string; lines: 2 | 3 | 4 | 8; 
       title={more && !open ? "Show all" : undefined}
       className={cn("break-words whitespace-pre-wrap", !open && CLAMP[lines], (more || open) && "cursor-pointer", className)}
     >
-      {text}
+      {rich ? <Rich text={text} /> : text}
     </p>
+  );
+}
+
+/** Agents write a little Markdown. Show `code` and **emphasis** as such; leave everything else as typed. */
+function Rich({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(\*\*[^*\n]+\*\*)/g).map((part, i) =>
+        part.length > 4 && part.startsWith("**") && part.endsWith("**") ? (
+          <span key={i} className="font-medium">
+            <Code text={part.slice(2, -2)} />
+          </span>
+        ) : (
+          <Code key={i} text={part} />
+        ),
+      )}
+    </>
+  );
+}
+
+function Code({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(`[^`\n]+`)/g).map((part, i) =>
+        part.length > 2 && part.startsWith("`") && part.endsWith("`") ? (
+          <code key={i} className="rounded-sm bg-accent px-1 font-mono text-xs font-normal">
+            {part.slice(1, -1)}
+          </code>
+        ) : (
+          part
+        ),
+      )}
+    </>
   );
 }
