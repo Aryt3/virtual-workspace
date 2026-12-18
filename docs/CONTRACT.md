@@ -52,6 +52,12 @@ Personal assistants and meeting scheduling. The manager agent has no calendar to
 - `POST /api/pa/chat {message}` — talk to your own PA; it can start a meeting request
 - `GET /api/projects/{id}/memory` — the permanent manager's memory entries `[{id, kind, text, created_at}]`
 - Events: `meeting.updated` (data = meeting dict) on `project:{id}`, `user:{id}` of each participant, `global`
+- Shared channels: a second coordination mode where nothing is brokered. The manager coordinates, but every participating PA (and its human) reads and posts in one room. PAs still decide what to reveal about their owner (free slots, never event details).
+  - `POST /api/pa/channels {title, topic, participant_ids, project_id?}`, `GET /api/pa/channels?project_id=&user_id=`
+  - `GET /api/pa/channels/{id}` → `{id, title, topic, status, participant_ids, project_id, messages:[{id, from_kind: "manager"|"pa"|"human", from_user_id, text, at}]}`; status is `open | resolved`
+  - `POST /api/pa/channels/{id}/messages {text}` — a human posts as themselves (`X-User-Id`); PAs and the manager then react
+  - `POST /api/pa/meetings` accepts `mode: "brokered" | "channel"` (default `brokered`); `channel` runs the scheduling as a conversation in a new channel and sets `channel_id` on the meeting
+  - Events: `channel.message` (data = message dict + `channel_id`) and `channel.updated` on `user:{id}` of each participant, `project:{id}`, `global`
 - Decision kind `meeting_confirm`, options `["confirm","decline"]`, context `{meeting_id}`
 - Records the temporary manager and each PA it talks to as `AgentNode`s (`source="pa"`)
 
