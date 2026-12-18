@@ -1,6 +1,6 @@
 import { Bot } from "lucide-react";
 import { Link } from "react-router-dom";
-import { firstName } from "@/api/hooks";
+import { hasQuestion, waitingLabel } from "@/lib/run-status";
 import type { AgentNode, Run, User } from "@/api/types";
 import { EmptyState, formatDuration, NeedsYouBadge, nodeStatus, StatusDot, statusInfo, UserAvatar, type StatusTone } from "@/components/app";
 import { Button } from "@/components/ui/button";
@@ -50,10 +50,11 @@ export function AgentsAtWork({ cards, loading, failed, users, hasProject }: { ca
         )}
       </div>
     );
+  const people = new Map(users.map((u) => [u.id, u]));
   return (
     <div className="flex flex-col gap-2">
       {cards.map((c) => (
-        <RunCardView key={c.run.id} card={c} owner={users.find((u) => u.id === c.run.user_id)} />
+        <RunCardView key={c.run.id} card={c} people={people} />
       ))}
     </div>
   );
@@ -77,7 +78,7 @@ const TONE_WORD: Record<StatusTone, string> = {
   paused: "paused",
 };
 
-function RunCardView({ card, owner }: { card: RunCard; owner: User | undefined }) {
+function RunCardView({ card, people }: { card: RunCard; people: Map<string, User> }) {
   const me = useMe();
   const { run, nodes, needsMe } = card;
   const lead = nodes.find((n) => n.id === run.root_node_id) ?? nodes.find((n) => !n.parent_id) ?? null;
@@ -94,8 +95,9 @@ function RunCardView({ card, owner }: { card: RunCard; owner: User | undefined }
   ]
     .filter(Boolean)
     .join(" · ");
-  // An agent is asking: me when the question is in my inbox, otherwise the person who started the run.
-  const waiting = needsMe || run.status === "waiting";
+  const waiting = needsMe || hasQuestion(run);
+  const question = nodes.find((n) => nodeStatus(n) === "waiting");
+  const label = needsMe ? "Needs you" : question ? waitingLabel(question, [], people, me.id) : "Needs input";
   const line = run.status === "failed" ? run.error : lead?.summary || lead?.goal;
 
   return (
@@ -106,15 +108,15 @@ function RunCardView({ card, owner }: { card: RunCard; owner: User | undefined }
       )}
     >
       <div className="flex items-center gap-2">
-        <StatusDot status={waiting ? "waiting" : run.status} label={waiting ? (needsMe ? "Needs you" : "Waiting on a person") : undefined} />
+        <StatusDot status={waiting ? "waiting" : run.status} label={waiting ? label : undefined} />
         <p className="type-title min-w-0 flex-1 truncate">{card.title ?? "Task"}</p>
-        {waiting && <NeedsYouBadge label={needsMe || run.user_id === me.id ? "Needs you" : `Needs ${firstName(owner)}`} />}
-        <UserAvatar user={owner} size={20} />
+        {waiting && <NeedsYouBadge label={label} className="max-w-[45%] overflow-hidden" />}
+        <UserAvatar user={people.get(run.user_id)} size={20} />
       </div>
       <p className="type-small line-clamp-2 min-h-5 text-foreground-secondary">{line || (run.status === "starting" ? "Starting the container." : "Getting to work.")}</p>
       <div className="flex h-4 items-center gap-2">
         {tones.length > 0 && (
-          <span role="img" aria-label={summary} title={summary} className="flex shrink-0 items-center gap-0.5">
+          <span role="img" aria-label={summary} title={summary} className="flex max-w-[40%] shrink-0 items-center gap-0.5 overflow-hidden">
             {[...tones].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).map((tone, i) => (
               <span key={i} className={cn("h-3 w-1 rounded-full", TONE_BAR[tone])} />
             ))}

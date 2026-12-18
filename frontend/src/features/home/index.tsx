@@ -5,10 +5,11 @@ import { activeAgents, agentsInRuns, keys, useActiveRuns, useInbox, useUsers } f
 import type { AgentNode, Run } from "@/api/types";
 import { formatDate, PageHeader, StatusDot, UserAvatarGroup } from "@/components/app";
 import { Skeleton } from "@/components/ui/skeleton";
+import { needsViewer } from "@/lib/run-status";
 import { cn } from "@/lib/utils";
 import { useCurrentProject, useMe } from "@/session";
 import { AgentsAtWork, type RunCard } from "./AgentsAtWork";
-import { useHomeLive, useMemory, useMyCalendar, useMyMeetings, useNow } from "./data";
+import { useMemory, useMyCalendar, useMyMeetings, useNow } from "./data";
 import { ManagerMemory } from "./ManagerMemory";
 import { NeedsYou } from "./NeedsYou";
 import { Today, todayCount } from "./Today";
@@ -18,7 +19,6 @@ export function HomePage() {
   const me = useMe();
   const { project, loading: projectLoading } = useCurrentProject();
   const now = useNow();
-  useHomeLive(me.id, project?.id);
 
   const users = useUsers();
   const inbox = useInbox(me.id); // kept live by the shell
@@ -33,7 +33,6 @@ export function HomePage() {
   const trees = useQueries({
     queries: active.map((r) => ({ queryKey: keys.tree(r.task_id), queryFn: () => api.tree(r.task_id), retry: false })),
   });
-  const asking = new Set(decisions.flatMap((d) => [d.context.run_id, d.context.task_id]).filter(Boolean));
   const cards: RunCard[] = active
     .map((run, i) => {
       const nodes = runNodes(run, trees[i]?.data?.nodes ?? []);
@@ -41,7 +40,7 @@ export function HomePage() {
         run,
         nodes,
         title: tasks.data?.find((t) => t.id === run.task_id)?.title ?? null,
-        needsMe: asking.has(run.id) || asking.has(run.task_id),
+        needsMe: needsViewer(run, decisions),
         working: activeAgents(run),
       };
     })
@@ -54,9 +53,10 @@ export function HomePage() {
   const myMeetings = meetings.data ?? [];
 
   return (
-    <div className="flex min-h-full flex-col gap-6 p-6">
+    <div className="@container flex min-h-full flex-col gap-6 p-4 lg:p-6">
       {/* "Today" is the title only when there really is no project, not while the projects load. */}
       <PageHeader
+        className="@max-2xl:flex-col @max-2xl:items-start @max-2xl:gap-2 @max-2xl:[&_h1]:whitespace-normal"
         title={projectLoading ? <Skeleton className="h-7 w-72" aria-label="Loading" /> : (project?.name ?? "Today")}
         description={projectLoading ? <Skeleton className="mt-1.5 h-4 w-40" /> : [project ? project.client || "Internal" : null, formatDate(now)].filter(Boolean).join(" · ")}
       >
@@ -73,7 +73,7 @@ export function HomePage() {
         </span>
       </PageHeader>
 
-      <div className="grid flex-1 grid-cols-3 items-start gap-6">
+      <div className="grid flex-1 grid-cols-1 items-start gap-6 @min-[60rem]:grid-cols-3 @min-[40rem]:@max-[60rem]:grid-cols-2 @min-[40rem]:@max-[60rem]:[&>section:last-child]:col-span-2">
         <Column count={inbox.isLoading ? null : decisions.length} title="Needs you" attention={decisions.length > 0}>
           <NeedsYou decisions={decisions} loading={inbox.isLoading} failed={inbox.isError} tasks={tasks.data ?? []} meetings={myMeetings} />
         </Column>

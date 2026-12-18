@@ -34,7 +34,8 @@ const bc = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("workb
 /** The fields the backend derives for a run: agent counts from the task's tree. */
 function runOut(run: Run): Run {
   const counts: Record<string, number> = {};
-  const nodes = getDb().nodes.filter((n) => n.task_id === run.task_id);
+  const latest = getDb().runs.findLast((r) => r.task_id === run.task_id);
+  const nodes = getDb().nodes.filter((n) => n.task_id === run.task_id && (n.meta.run_id ?? latest?.id) === run.id);
   for (const n of nodes) {
     const s = n.status === "waiting" && n.meta?.activity === "Paused" ? "paused" : n.status;
     counts[s] = (counts[s] ?? 0) + 1;
@@ -124,7 +125,7 @@ function startSimulator() {
     const node = d.nodes.find((n) => n.id === nodeId);
     tick++;
     if (!node || node.status !== "running") return;
-    const run = d.runs.find((r) => r.task_id === node.task_id);
+    const run = d.runs.find((r) => r.id === node.meta.run_id);
     if (!run || run.status !== "running") return;
     const text = LINES[nodeId][Math.floor(tick / ids.length) % LINES[nodeId].length];
     const updated: AgentNode = { ...node, summary: text, updated_at: new Date().toISOString() };
@@ -279,14 +280,13 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
   }
   if ((r = m(/^\/api\/users\/([^/]+)\/tasks$/)))
     return out(d.tasks.filter((t) => t.assignee_id === r![1] || t.offered_to_id === r![1]));
-  if ((r = m(/^\/api\/tasks\/([^/]+)\/offer$/))) {
+  if ((r = m(/^\/api\/tasks\/([^/]+)\/(offer|candidates)$/))) {
     const t = d.tasks.find((x) => x.id === r![1]) ?? notFound(path);
-    const target =
-      (b.user_id as string | undefined) ??
-      d.users
-        .map((u) => ({ u, score: u.expertise.filter((e) => t.required_expertise.includes(e)).length }))
-        .sort((a, z) => z.score - a.score)[0].u.id;
-    return out(offerTask(t, target));
+    const ranked = candidates(t);
+    if (r[2] === "candidates") return out(ranked);
+    const target = ranked.find((c) => !c.delegated && (!b.user_id || c.user.id === b.user_id));
+    if (!target) throw new ApiError(409, "No eligible teammate", path);
+    return out(offerTask(t, target.user.id));
   }
 
   // execution
@@ -307,9 +307,37 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
   }
   if ((r = m(/^\/api\/runs\/([^/]+)\/(pause|resume|stop)$/))) {
     const run = d.runs.find((x) => x.id === r![1]) ?? notFound(path);
-    run.status = r[2] === "pause" ? "paused" : r[2] === "resume" ? "running" : "stopped";
-    emit("run.updated", run);
-    return out(run);
+    const action = r[2];
+    run.status = action === "pause" ? "paused" : action === "resume" ? "running" : "stopped";
+    if (action === "stop") {
+      run.finished_at = now();
+      for (const decision of d.decisions) {
+        if (decision.context.run_id === run.id && decision.status === "pending") decision.status = "expired";
+      }
+    }
+    const updateNodes = () => {
+      if (action === "pause" && run.status !== "paused") return;
+      for (const node of d.nodes.filter((n) => n.meta.run_id === run.id)) {
+        if (action === "pause" && node.status === "running") {
+          node.status = "waiting";
+          node.meta.activity = "Paused";
+        } else if (action === "resume" && node.meta.activity === "Paused") {
+          node.status = "running";
+          delete node.meta.activity;
+        } else if (action === "stop" && ["running", "waiting", "pending"].includes(node.status)) {
+          node.status = "stopped";
+          delete node.meta.activity;
+        } else continue;
+        emit("agent_node.upserted", node);
+      }
+      emit("run.updated", run);
+    };
+    // Simulate the step boundary separately from acknowledgement of the pause request.
+    if (action === "pause") {
+      emit("run.updated", run);
+      setTimeout(updateNodes, 900);
+    } else updateNodes();
+    return out(runOut(run));
   }
   if ((r = m(/^\/api\/runs\/([^/]+)\/message$/))) {
     const run = d.runs.find((x) => x.id === r![1]) ?? notFound(path);
@@ -327,11 +355,11 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
   if ((r = m(/^\/api\/tasks\/([^/]+)\/share$/))) return out({ token: `mock-${r[1]}` });
   if ((r = m(/^\/api\/shared\/mock-([^/]+)$/))) {
     const t = d.tasks.find((x) => x.id === r![1]) ?? notFound(path);
-    const run = d.runs.find((x) => x.task_id === t.id) ?? null;
-    return out({ task: t, run, nodes: d.nodes.filter((n) => n.task_id === t.id), people: d.users.map(({ id, name }) => ({ id, name })) });
+    const run = d.runs.findLast((x) => x.task_id === t.id) ?? null;
+    return out({ task: t, run: run && runOut(run), nodes: d.nodes.filter((n) => n.task_id === t.id), people: d.users.map(({ id, name }) => ({ id, name })) });
   }
   if ((r = m(/^\/api\/shared\/mock-([^/]+)\/log$/))) {
-    const run = d.runs.find((x) => x.task_id === r![1]);
+    const run = d.runs.findLast((x) => x.task_id === r![1]);
     return out(run ? (d.logs[run.id] ?? []) : []);
   }
 
@@ -457,8 +485,26 @@ function managerSays(c: Channel, text: string) {
   emit("channel.message", msg);
 }
 
+function candidates(task: Task) {
+  const { users, tasks, decisions } = getDb();
+  const delegated = new Set(decisions.filter((d) => d.context.task_id === task.id && d.answer?.startsWith("delegate")).map((d) => d.user_id));
+  const needed = new Set(task.required_expertise.map((tag) => tag.trim().toLowerCase()));
+  return users.map((user) => ({
+    user,
+    overlap: user.expertise.filter((tag) => needed.has(tag.trim().toLowerCase())).length,
+    open_tasks: tasks.filter((t) => t.assignee_id === user.id && t.status !== "done").length,
+    delegated: delegated.has(user.id),
+  })).sort((a, b) => b.overlap - a.overlap || a.open_tasks - b.open_tasks || a.user.name.localeCompare(b.user.name));
+}
+
 function offerTask(t: Task, userId: string): { task: Task; decision: Decision } {
   const d = getDb();
+  for (const previous of d.decisions) {
+    if (previous.kind === "task_offer" && previous.context.task_id === t.id && previous.status === "pending") {
+      previous.status = "expired";
+      emit("decision.answered", previous);
+    }
+  }
   t.offered_to_id = userId;
   t.updated_at = now();
   emit("task.updated", t);
@@ -489,15 +535,23 @@ function onAnswer(dec: Decision) {
       Object.assign(t, { assignee_id: dec.user_id, offered_to_id: null, status: "todo", updated_at: now() });
       emit("task.updated", t);
     } else if (dec.answer?.startsWith("delegate")) {
-      const target = dec.answer.split(":")[1] ?? d.users.find((u) => u.id !== dec.user_id)!.id;
-      offerTask(t, target);
+      const target = dec.answer.split(":")[1] ?? candidates(t).find((c) => !c.delegated)?.user.id;
+      if (target) offerTask(t, target);
+      else {
+        t.offered_to_id = null;
+        emit("task.updated", t);
+      }
     }
   }
   if (dec.kind === "agent_blocked") {
     const n = d.nodes.find((x) => x.id === dec.context.node_id);
     if (n) {
       Object.assign(n, { status: "running", summary: `Got answer: “${dec.answer}”. Applying.`, updated_at: now() });
+      delete n.meta.asked_user_id;
+      delete n.meta.decision_id;
       emit("agent_node.upserted", n);
+      const run = d.runs.find((r) => r.id === dec.context.run_id);
+      if (run) emit("run.updated", run);
     }
   }
   if (dec.kind === "meeting_confirm") {
@@ -536,15 +590,17 @@ function deploy(taskId: string, userId: string): Run {
     updated_at: now(),
   };
   d.nodes.push(root);
-  const run: Run = { id: nid("r"), task_id: t.id, user_id: userId, status: "starting", preview_url: null, root_node_id: root.id, created_at: now() };
+  const run: Run = { id: nid("r"), project_id: t.project_id, task_id: t.id, user_id: userId, status: "starting", preview_url: null, root_node_id: root.id, created_at: now() };
+  root.meta.run_id = run.id;
   d.runs.push(run);
   d.logs[run.id] = [{ seq: 1, node_id: root.id, kind: "info", text: "Container starting.", at: now() }];
   emit("agent_node.upserted", root);
   emit("run.updated", run);
   setTimeout(() => {
+    if (run.status !== "starting") return;
     run.status = "running";
     emit("run.updated", run);
-    const child: AgentNode = { ...root, id: nid("n"), parent_id: root.id, source: "docker", name: "Planner", role: "planner", goal: "Break the task into steps.", summary: "Drafting a plan.", created_at: now(), updated_at: now() };
+    const child: AgentNode = { ...root, meta: { ...root.meta }, id: nid("n"), parent_id: root.id, source: "docker", name: "Planner", role: "planner", goal: "Break the task into steps.", summary: "Drafting a plan.", created_at: now(), updated_at: now() };
     d.nodes.push(child);
     emit("agent_node.upserted", child);
     emit("run.updated", run); // the run carries its agent counts, like the backend's

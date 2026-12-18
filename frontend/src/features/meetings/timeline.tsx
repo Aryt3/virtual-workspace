@@ -1,8 +1,8 @@
-import { Check, Info, NotebookPen, Waypoints, X } from "lucide-react";
+import { Check, CircleAlert, Info, NotebookPen, Waypoints, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { firstName } from "@/api/hooks";
 import type { ID } from "@/api/types";
-import { Digits, formatTime, UserAvatar } from "@/components/app";
+import { Digits, formatDateTime, formatTime, UserAvatar } from "@/components/app";
 import { cn } from "@/lib/utils";
 import type { Range, Row } from "./model";
 
@@ -31,14 +31,14 @@ export function RangeChip({ range, tone = "free" }: { range: Range; tone?: "free
   return (
     <span
       className={cn(
-        "inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 text-xs whitespace-nowrap",
-        tone === "free" && "bg-background text-foreground-secondary",
-        tone === "proposed" && "border-dashed border-border-strong bg-background text-foreground",
-        tone === "booked" && "border-transparent bg-status-done-subtle text-status-done",
+        "inline-flex min-h-6 max-w-full flex-wrap items-center gap-x-1 rounded-md border px-1.5 py-0.5 text-xs",
+        tone === "free" && "bg-subtle text-foreground-secondary",
+        tone === "proposed" && "border-dashed border-brand/50 bg-brand-subtle text-foreground",
+        tone === "booked" && "border-transparent bg-status-done-subtle text-foreground",
       )}
     >
-      {tone === "booked" && <Check className="size-3" strokeWidth={2.25} aria-hidden />}
-      <Digits>{range.label}</Digits>
+      {tone === "booked" && <Check className="size-3 text-status-done" strokeWidth={2.25} aria-hidden />}
+      <span><Digits>{range.label}</Digits></span>
       {range.zone && <span className="text-muted-foreground">{range.zone}</span>}
     </span>
   );
@@ -57,6 +57,7 @@ function FreeRanges({ ranges }: { ranges: Range[] }) {
       {ranges.length > SHOWN && (
         <button
           type="button"
+          aria-expanded={all}
           onClick={() => setAll((a) => !a)}
           className="inline-flex h-6 items-center rounded-md px-1.5 text-xs font-medium text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
@@ -96,7 +97,7 @@ function Body({ row }: { row: Row }) {
           ) : (
             <Check className="size-4 text-status-done" strokeWidth={2} aria-label="Booked" />
           )}
-          <p className="min-w-0 text-sm">{row.slot ? "Booked. It is in every calendar." : row.text}</p>
+          <p className="min-w-0 text-sm">{row.slot ? "Booked on participants’ calendars." : row.text}</p>
         </div>
       );
     case "reply":
@@ -141,8 +142,8 @@ const RAIL = "before:absolute before:top-8 before:-bottom-1 before:left-[9.5px] 
 export function TimelineRow({ row, meId }: { row: Row; meId: ID }) {
   const s = row.speaker;
   const time = (
-    <time dateTime={row.at} className="font-mono text-xs text-muted-foreground">
-      {formatTime(row.at)}
+    <time dateTime={row.at} title={formatDateTime(row.at)} className="ml-auto shrink-0 text-xs text-muted-foreground">
+      <Digits>{formatTime(row.at)}</Digits>
     </time>
   );
 
@@ -166,7 +167,6 @@ export function TimelineRow({ row, meId }: { row: Row; meId: ID }) {
     aside = row.kind === "summary" ? "closed the request" : row.round ? (row.audience ? `${row.audience}, round ${row.round}` : `proposal ${row.round}`) : row.audience;
   } else if (s.type === "pa") {
     name = `${firstName(s.user)}’s PA`;
-    aside = s.user ? `for ${firstName(s.user)}` : null;
   } else {
     name = s.user?.id === meId ? "You" : (s.user?.name ?? "Someone");
   }
@@ -178,8 +178,8 @@ export function TimelineRow({ row, meId }: { row: Row; meId: ID }) {
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-baseline gap-2">
-          <span className="shrink-0 text-13 font-medium">{name}</span>
-          {aside && <span className="truncate text-xs text-muted-foreground">{aside}</span>}
+          <span className="min-w-0 text-13 font-medium">{name}</span>
+          {aside && <span className="min-w-0 text-xs text-muted-foreground">{aside}</span>}
           {time}
         </div>
         <Body row={row} />
@@ -190,17 +190,17 @@ export function TimelineRow({ row, meId }: { row: Row; meId: ID }) {
 
 /** The list the rows sit in. */
 export function Timeline({ children, className }: { children: ReactNode; className?: string }) {
-  return <ol className={className}>{children}</ol>;
+  return <ol className={cn("mx-auto max-w-3xl wrap-anywhere", className)}>{children}</ol>;
 }
 
 /** The last line of a live timeline: who the manager is still waiting for. */
-export function WaitingRow({ children }: { children: ReactNode }) {
+export function WaitingRow({ children, needsMe }: { children: ReactNode; needsMe?: boolean }) {
   return (
     <li className="relative flex gap-3 py-2" aria-live="polite">
       <span className="flex size-5 shrink-0 items-center justify-center">
-        <span className="size-2 animate-status-pulse rounded-full bg-status-running text-status-running" />
+        {needsMe ? <CircleAlert className="size-4 text-status-attention" aria-hidden /> : <span className="size-2 animate-status-pulse rounded-full bg-status-running" />}
       </span>
-      <p className="min-w-0 flex-1 text-13 text-muted-foreground">{children}</p>
+      <p className={cn("type-small min-w-0 flex-1", needsMe ? "text-status-attention-text" : "text-muted-foreground")}>{children}</p>
     </li>
   );
 }

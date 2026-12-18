@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/app";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ExecutionView, TaskHeader, useTaskLive } from "@/features/task";
 import { LiveProvider, useLiveStatus } from "@/live/useLive";
+import { finishingStep } from "@/lib/run-status";
 import { cn } from "@/lib/utils";
 
 /**
@@ -22,8 +23,8 @@ export function SharedTaskPage() {
   const alive = !!shared.data;
   const frame = (
     <div className="flex h-svh flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b bg-subtle px-6">
-        <span className="type-title">Virtual Workspace</span>
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b bg-subtle px-3 sm:px-6">
+        <span className="type-title truncate">Virtual Workspace</span>
         <span className="type-meta inline-flex h-5 items-center gap-1 rounded-md border bg-background px-1.5 text-foreground-secondary">
           <Eye className="size-3" strokeWidth={2} aria-hidden />
           View only
@@ -51,7 +52,7 @@ export function SharedTaskPage() {
 
 function SharedBody({ token, view }: { token: string; view: SharedView }) {
   const people = new Map((view.people ?? []).map((p) => [p.id, p]));
-  const { run, tree, log } = useTaskLive(
+  const { run, tree, log, delegation } = useTaskLive(
     view.task.id,
     { run: view.run, nodes: view.nodes },
     { view: () => api.shared(token), log: () => api.sharedLog(token) },
@@ -65,9 +66,8 @@ function SharedBody({ token, view }: { token: string; view: SharedView }) {
     }).data ?? view.task;
   return (
     <>
-      {/* An outsider is never the one being asked: "" makes the chip read "Waiting for an answer". */}
-      <TaskHeader task={task} run={run.data ?? null} people={people} askedName="" />
-      <ExecutionView task={task} run={run.data ?? null} nodes={tree.data?.nodes ?? []} log={log.data ?? []} people={people} readOnly />
+      <TaskHeader task={task} run={run.data ?? null} people={people} settling={finishingStep(run.data, tree.data?.nodes ?? [])} />
+      <ExecutionView key={run.data?.id ?? task.id} task={task} run={run.data ?? null} nodes={tree.data?.nodes ?? []} log={log.data ?? []} people={people} readOnly delegation={delegation} logLoading={log.isLoading} logError={log.isError} treeError={tree.isError} />
     </>
   );
 }

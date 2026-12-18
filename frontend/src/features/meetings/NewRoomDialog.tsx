@@ -43,10 +43,12 @@ export function NewRoomDialog({ open, onOpenChange }: { open: boolean; onOpenCha
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>New room</DialogTitle>
-          <DialogDescription>People, their PAs and the manager talk in one place. PAs still share free time only.</DialogDescription>
+          <DialogDescription>
+            Only members can post. Anyone signed in to the workspace can read messages, including free times and preferences shared by PAs.
+          </DialogDescription>
         </DialogHeader>
         <form
           className="grid gap-4"

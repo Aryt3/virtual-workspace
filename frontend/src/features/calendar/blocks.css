@@ -1,0 +1,145 @@
+/* Size the copy to the space the block really occupies after overlap layout and day clipping. */
+.calendar-block,
+[data-slot="time-grid"] [data-free-band] {
+  scroll-margin-top: var(--grid-head);
+  scroll-margin-left: var(--grid-axis);
+}
+
+.calendar-block[data-block="event"] .calendar-time {
+  color: var(--brand-hover);
+}
+
+[data-past] .calendar-block[data-block="event"] {
+  background: color-mix(in srgb, var(--brand-subtle) 45%, var(--subtle));
+  border-color: color-mix(in srgb, var(--brand) 52%, var(--background));
+  color: var(--foreground-secondary);
+}
+
+[data-past] .calendar-block[data-block="event"] .calendar-time {
+  color: var(--foreground-secondary);
+}
+
+.calendar-block[data-block="event"]:is(:hover, :focus-visible, [data-state="open"]) {
+  background: color-mix(in srgb, var(--brand) 13%, var(--background));
+  border-color: var(--brand);
+  color: var(--foreground);
+}
+
+.calendar-block[data-block="hold"] {
+  background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--status-attention-border) 45%, transparent) 0 1px, transparent 1px 6px);
+}
+
+.calendar-busy {
+  background-image: repeating-linear-gradient(135deg, var(--border-strong) 0 1px, transparent 1px 6px);
+}
+
+@container (height < 1.5rem) {
+  .calendar-block {
+    border-radius: var(--radius-sm);
+  }
+
+  .calendar-title,
+  .calendar-time {
+    line-height: 1;
+  }
+}
+
+/* Back-to-back quarter hours at the smallest scale only fit the title. */
+@container (height < 1rem) {
+  .calendar-time {
+    display: none;
+  }
+}
+
+@container (width < 8rem) {
+  .calendar-block {
+    padding-inline: 0.25rem;
+  }
+}
+
+@container (width >= 9rem) and (height >= 1.5rem) {
+  .calendar-title {
+    font-size: var(--text-13);
+  }
+}
+
+@container (width < 10rem) {
+  .calendar-busy .font-mono,
+  .calendar-time [data-slot="user-avatar-group"] {
+    display: none;
+  }
+}
+
+/* A single-line slot keeps its title before spending any width on the clock. */
+@container (height < 2.5rem) {
+  .calendar-time [data-slot="user-avatar-group"] {
+    display: none;
+  }
+
+  @container (width < 15rem) {
+    .calendar-time time:last-child {
+      display: none;
+    }
+  }
+
+  @container (width < 9rem) {
+    .calendar-time {
+      display: none;
+    }
+  }
+}
+
+@container (height >= 2.5rem) {
+  .calendar-block {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding-block: 0.25rem;
+  }
+
+  .calendar-title {
+    flex-shrink: 0;
+  }
+
+  .calendar-busy {
+    align-items: flex-start;
+    padding-top: 0.375rem;
+  }
+
+  @container (width < 6.5rem) {
+    .calendar-time time:last-child {
+      display: none;
+    }
+  }
+
+  @container (width < 3rem) {
+    .calendar-time {
+      display: none;
+    }
+  }
+}
+
+@container (height >= 3rem) {
+  .calendar-block {
+    gap: 0.125rem;
+    padding-block: 0.375rem;
+  }
+}
+
+@container (height >= 3.25rem) {
+  .calendar-title {
+    display: -webkit-box;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    text-wrap: balance;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
+
+@container (3.25rem <= height < 4rem) {
+  .calendar-block {
+    gap: 0;
+    padding-block: 0.125rem;
+  }
+}

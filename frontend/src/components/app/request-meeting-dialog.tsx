@@ -11,21 +11,21 @@ import { Calendar } from "@/components/ui/calendar";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { dayKey, formatRange } from "@/lib/time";
+import { DURATIONS, meetingWindow } from "@/features/calendar/scheduling";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { dayKey, formatRange, formatTime, zoneLabel } from "@/lib/time";
 import { useCurrentProject, useMe } from "@/session";
 import { ChoiceCards, SegmentedControl, type ChoiceCardOption } from "./form-controls";
 import { addDays, dayLabel, fromPicker, today, toPicker, windowOf } from "./meeting-window";
 import { PeoplePicker } from "./people-picker";
 
-const DURATIONS = [15, 30, 45, 60];
-
 /** Meeting length in minutes. The only duration control: use it wherever a length is picked. */
-export function DurationToggle({ value, onChange }: { value: number; onChange(next: number): void }) {
-  return <SegmentedControl mono value={String(value)} onChange={(v) => onChange(Number(v))} aria-label="Duration in minutes" options={DURATIONS.map((n) => ({ value: String(n), label: String(n), "aria-label": `${n} minutes` }))} />;
+export function DurationToggle({ value, onChange, options = DURATIONS }: { value: number; onChange(next: number): void; options?: number[] }) {
+  return <SegmentedControl mono value={String(value)} onChange={(v) => onChange(Number(v))} aria-label="Duration in minutes" options={options.map((n) => ({ value: String(n), label: String(n), "aria-label": `${n} minutes` }))} />;
 }
 const MODES: ChoiceCardOption<MeetingMode>[] = [
-  { value: "brokered", label: "Brokered", description: "The manager asks each PA privately." },
-  { value: "channel", label: "Room", description: "PAs and people settle it in one room." },
+  { value: "brokered", label: "Brokered", description: "The manager asks each PA separately." },
+  { value: "channel", label: "Room", description: "People and PAs discuss times together." },
 ];
 
 export interface MeetingDefaults {
@@ -66,6 +66,7 @@ export function RequestMeetingDialog({ open, onOpenChange, defaults }: { open: b
   const { project } = useCurrentProject();
   const users = useUsers().data ?? [];
   const titleId = useId();
+  const mobile = useIsMobile();
 
   const [title, setTitle] = useState("");
   const [duration, setDuration] = useState(30);
@@ -75,24 +76,45 @@ export function RequestMeetingDialog({ open, onOpenChange, defaults }: { open: b
   // The exact window of a dragged band, until the user picks days instead.
   const [exact, setExact] = useState<{ start: string; end: string } | null>(null);
   const [picking, setPicking] = useState(false);
+  const [now, setNow] = useState(Date.now);
+
   // Start from the defaults each time the dialog opens.
   useEffect(() => {
     if (!open) return;
     const band = defaults?.windowStart && defaults.windowEnd ? { start: defaults.windowStart, end: defaults.windowEnd } : null;
-    const fits = band ? (Date.parse(band.end) - Date.parse(band.start)) / 60_000 : 0;
+    const from = defaults?.from ?? (band ? dayKey(band.start) : today());
+    const to = defaults?.to ?? (band ? dayKey(Date.parse(band.end) - 1) : defaults?.from ? from : addDays(today(), 6));
+    const { start, end } = band ?? windowOf(from, to);
+    const { durations } = meetingWindow(Date.parse(start), Date.parse(end), Date.now());
+    const preferred = defaults?.duration ?? (band ? 60 : 30);
     setTitle(defaults?.title ?? "");
-    setDuration(defaults?.duration ?? (band ? ([...DURATIONS].reverse().find((d) => d <= fits) ?? DURATIONS[0]) : 30));
+    setDuration(durations.includes(preferred) ? preferred : (durations.at(-1) ?? 30));
     setIds(defaults?.participantIds ?? [me.id]);
     setMode(defaults?.mode ?? "brokered");
     setExact(band);
-    const from = defaults?.from ?? (band ? dayKey(band.start) : today());
-    setRange({ from, to: defaults?.to ?? (band ? dayKey(Date.parse(band.end) - 1) : defaults?.from ? from : addDays(today(), 6)) });
+    setRange({ from, to });
+    setPicking(false);
+    if (create.isError) create.reset();
+    const refresh = () => setNow(Date.now());
+    refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const create = useMutation({
     mutationFn: () => {
       const w = exact ?? windowOf(range.from, range.to);
+      // A half-hour boundary may have passed since the dialog was rendered.
+      const current = Date.now();
+      if (!meetingWindow(Date.parse(w.start), Date.parse(w.end), current).durations.includes(duration)) {
+        setNow(current);
+        throw new Error("That time no longer fits. Check the window before trying again.");
+      }
       return api.requestMeeting({ title: title.trim(), duration_minutes: duration, participant_ids: ids, window_start: w.start, window_end: w.end, project_id: project?.id, mode });
     },
     onSuccess: (m) => {
@@ -102,17 +124,22 @@ export function RequestMeetingDialog({ open, onOpenChange, defaults }: { open: b
       nav(`/meetings?meeting=${m.id}`);
     },
   });
-  const ready = title.trim().length > 0 && ids.length >= 2;
+  const search = exact ?? windowOf(range.from, range.to);
+  const { first, durations } = meetingWindow(Date.parse(search.start), Date.parse(search.end), now);
+  const fits = durations.includes(duration);
+  const ready = title.trim().length > 0 && ids.length >= 2 && fits;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
+      <DialogContent className="max-h-[calc(100dvh-1.5rem)] grid-cols-1 overflow-y-auto p-4 sm:max-w-xl sm:p-6">
+        <DialogHeader className="pr-4 text-left">
           <DialogTitle>Request a meeting</DialogTitle>
-          <DialogDescription>A manager with no calendar access asks each person’s PA when they are free.</DialogDescription>
+          <DialogDescription className="type-small">
+            Workspace members can see each person’s free times in the meeting transcript{mode === "channel" ? " and read room messages" : ""}. Private calendar events stay hidden.
+          </DialogDescription>
         </DialogHeader>
         <form
-          className="grid gap-4"
+          className="grid min-w-0 grid-cols-1 gap-4"
           onSubmit={(e) => {
             e.preventDefault();
             if (ready && !create.isPending) create.mutate();
@@ -122,11 +149,11 @@ export function RequestMeetingDialog({ open, onOpenChange, defaults }: { open: b
             <Input id={titleId} autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Checkout review with the client" />
           </Field>
 
-          <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-4">
-            <Field label="Duration">
-              <DurationToggle value={duration} onChange={setDuration} />
+          <div className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)]">
+            <Field label="Duration (min)">
+              {durations.length ? <DurationToggle value={duration} onChange={setDuration} options={durations} /> : <span className="type-small text-muted-foreground">No fit</span>}
             </Field>
-            <Field label="Window">
+            <Field label={`Window · ${zoneLabel(me.timezone)}`}>
               <Popover open={picking} onOpenChange={setPicking}>
                 <PopoverTrigger asChild>
                   <Button type="button" variant="outline" className="w-full justify-start font-normal">
@@ -134,11 +161,12 @@ export function RequestMeetingDialog({ open, onOpenChange, defaults }: { open: b
                     <span className="truncate">{exact ? formatRange(exact.start, exact.end) : range.from === range.to ? dayLabel(range.from) : `${dayLabel(range.from)} – ${dayLabel(range.to)}`}</span>
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent align="start" className="w-auto p-0">
+                <PopoverContent align="start" collisionPadding={8} className="max-h-(--radix-popover-content-available-height) w-auto overflow-y-auto p-0">
                   <Calendar
                     mode="range"
-                    numberOfMonths={2}
+                    numberOfMonths={mobile ? 1 : 2}
                     weekStartsOn={1}
+                    today={toPicker(today())}
                     defaultMonth={toPicker(range.from)}
                     selected={{ from: toPicker(range.from), to: toPicker(range.to) }}
                     disabled={{ before: toPicker(today()) }}
@@ -151,6 +179,15 @@ export function RequestMeetingDialog({ open, onOpenChange, defaults }: { open: b
                 </PopoverContent>
               </Popover>
             </Field>
+            {!fits ? (
+              <p role="alert" className="type-small col-span-full text-destructive">
+                {durations.length ? "Choose a shorter duration or change the window." : "No start on the 30-minute schedule fits. Choose a wider window."}
+              </p>
+            ) : exact && first > Date.parse(exact.start) ? (
+              <p className="type-small col-span-full text-muted-foreground">
+                Starts are 30 minutes apart. The first possible start is <span className="font-mono">{formatTime(first)}</span>.
+              </p>
+            ) : null}
           </div>
 
           <Field label="Participants" hint={ids.length < 2 ? "Pick at least two people." : undefined}>
@@ -166,7 +203,7 @@ export function RequestMeetingDialog({ open, onOpenChange, defaults }: { open: b
               {(create.error as Error).message}
             </p>
           )}
-          <DialogFooter>
+          <DialogFooter className="flex-row justify-end">
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
@@ -182,7 +219,7 @@ export function RequestMeetingDialog({ open, onOpenChange, defaults }: { open: b
 
 export function Field({ label, htmlFor, hint, children }: { label: string; htmlFor?: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <div className="grid content-start gap-1.5">
+    <div className="grid min-w-0 grid-cols-1 content-start gap-1.5">
       <label htmlFor={htmlFor} className="text-13 font-medium">
         {label}
       </label>

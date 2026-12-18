@@ -9,9 +9,9 @@ import { stepLine } from "./steps";
 
 /** Node size at a 16px root font; the canvas scales both with the root font (112.5% on projectors). */
 export const NODE_WIDTH = 220;
-export const NODE_HEIGHT = 72;
-const RANK_GAP = 32; // between a parent and its children (horizontal): three levels fit a 1440px screen at 100%
-const SIBLING_GAP = 16; // between siblings (vertical)
+export const NODE_HEIGHT = 88;
+const RANK_GAP = 52; // between a parent and its children (horizontal): three levels fit a 1440px screen at 100%
+const SIBLING_GAP = 22; // between siblings (vertical)
 const ROOT_GAP = 16; // extra room between two separate trees
 
 /**

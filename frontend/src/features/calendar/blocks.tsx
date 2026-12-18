@@ -10,6 +10,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import type { Hold } from "./data";
 import { DeleteEvent, EditEvent } from "./EditEvent";
+import { EventPopover } from "./EventPopover";
+import { toHHMM } from "./zone";
+import "./blocks.css";
 
 /*
  * What sits on the grid. Four looks, each meaning one thing:
@@ -19,42 +22,28 @@ import { DeleteEvent, EditEvent } from "./EditEvent";
  *   zinc hatching            a colleague is busy (and that is all anyone may know)
  */
 
-const BLOCK = "flex h-full w-full min-w-0 overflow-hidden text-left text-xs outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50";
+const BLOCK = "calendar-block flex h-full w-full min-w-0 items-center gap-1.5 overflow-hidden rounded-md px-2 text-left outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
-/**
- * How much room a block has, from its length. Two lines need 40px with their padding and an hour is about 51px
- * tall, so anything under 50 minutes gets one centred line; that keeps even padding above and below the text.
- */
-const ROUND = { tiny: "rounded-sm", line: "rounded-md", full: "rounded-md" };
-
-function density(start: string, end: string): "tiny" | "line" | "full" {
-  const minutes = (Date.parse(end) - Date.parse(start)) / 60_000;
-  return minutes <= 20 ? "tiny" : minutes < 50 ? "line" : "full";
-}
-
-function Lines({ title, time, size, timeClass, children }: { title: string; time: string; size: "tiny" | "line" | "full"; timeClass: string; children?: ReactNode }) {
-  if (size !== "full")
-    return (
-      <span className={cn("flex min-w-0 flex-1 items-center gap-1.5 px-1.5", size === "tiny" ? "leading-none" : "leading-4")}>
-        <span className="truncate font-medium">{title}</span>
-        <span className={cn("shrink-0 font-mono", timeClass)}>{time}</span>
-      </span>
-    );
+function Lines({ title, start, end, hold, children }: { title: string; start: string; end: string; hold?: boolean; children?: ReactNode }) {
   return (
-    <span className="flex min-w-0 flex-1 flex-col px-1.5 py-1 leading-4 [&>*]:shrink-0">
-      <span className="truncate font-medium">{title}</span>
-      <span className={cn("truncate font-mono", timeClass)}>{time}</span>
-      {children}
-    </span>
+    <>
+      <span className="calendar-title type-meta truncate">
+        {hold && <span className="mr-1.5 font-semibold">Hold</span>}{title}
+      </span>
+      <span className="calendar-time flex shrink-0 items-center gap-2 font-mono text-xs">
+        <span className="whitespace-nowrap">
+          <time dateTime={start}>{formatTime(start)}</time>
+          <time dateTime={end}>–{formatTime(end)}</time>
+        </span>
+        {children}
+      </span>
+    </>
   );
 }
-
-const span = (start: string, end: string) => `${formatTime(start)}–${formatTime(end)}`;
 
 // ---- my own event ------------------------------------------------------------------------------------
 
 export function EventBlock({ event }: { event: CalendarEvent }) {
-  const size = density(event.start, event.end);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
   // An event a scheduled meeting wrote follows the meeting; it is not changed here.
@@ -75,12 +64,13 @@ export function EventBlock({ event }: { event: CalendarEvent }) {
         <button
           type="button"
           data-block="event"
-          className={cn(BLOCK, ROUND[size], "border-l-2 border-brand bg-brand-subtle text-foreground hover:bg-brand/15 data-[state=open]:bg-brand/15")}
+          aria-label={`${event.title} · ${formatRange(event.start, event.end)}`}
+          className={cn(BLOCK, "border-l-2 border-brand bg-brand-subtle text-foreground")}
         >
-          <Lines title={event.title} time={size === "full" ? span(event.start, event.end) : formatTime(event.start)} size={size} timeClass="text-brand" />
+          <Lines title={event.title} start={event.start} end={event.end} />
         </button>
       </PopoverTrigger>
-      <PopoverContent side="right" align="start" className="w-72 p-3">
+      <EventPopover>
         {mode === "edit" && <EditEvent event={event} onDone={close} />}
         {mode === "delete" && <DeleteEvent event={event} onCancel={() => setMode("view")} onDone={close} />}
         {mode === "view" && (
@@ -96,7 +86,7 @@ export function EventBlock({ event }: { event: CalendarEvent }) {
               </Row>
             )}
             <Row icon={Lock}>
-              <span className="text-muted-foreground">Only you and your PA see this. Others see “Busy”.</span>
+              <span className="text-muted-foreground">{editable ? "Only you and your PA see this event. Others see “Busy”." : "This event follows its scheduled meeting."}</span>
             </Row>
             {editable && (
               <div className="flex items-center justify-end gap-2">
@@ -110,7 +100,7 @@ export function EventBlock({ event }: { event: CalendarEvent }) {
             )}
           </Detail>
         )}
-      </PopoverContent>
+      </EventPopover>
     </Popover>
   );
 }
@@ -147,30 +137,21 @@ function People({ people }: { people: User[] }) {
 export function MeetingBlock({ meeting }: { meeting: Meeting }) {
   const people = useParticipants(meeting);
   const [start, end] = [meeting.slot_start!, meeting.slot_end!];
-  const size = density(start, end);
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" data-block="meeting" className={cn(BLOCK, ROUND[size], "bg-brand text-brand-foreground hover:bg-brand-hover data-[state=open]:bg-brand-hover")}>
-          {size === "full" ? (
-            <span className="flex min-w-0 flex-1 flex-col px-1.5 py-1 leading-4 [&>*]:shrink-0">
-              <span className="truncate font-medium">{meeting.title}</span>
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className="truncate font-mono text-brand-foreground/80">{span(start, end)}</span>
-                <UserAvatarGroup users={people} size={16} max={3} className="ml-auto shrink-0 [&>*]:ring-1 [&>*]:ring-brand" />
-              </span>
-            </span>
-          ) : (
-            <Lines title={meeting.title} time={formatTime(start)} size={size} timeClass="text-brand-foreground/80" />
-          )}
+        <button type="button" data-block="meeting" aria-label={`Scheduled meeting: ${meeting.title} · ${formatRange(start, end)}`} className={cn(BLOCK, "bg-brand text-brand-foreground hover:bg-brand-hover data-[state=open]:bg-brand-hover")}>
+          <Lines title={meeting.title} start={start} end={end}>
+            <UserAvatarGroup users={people} size={16} max={3} className="ml-auto shrink-0 [&>*]:ring-1 [&>*]:ring-brand" />
+          </Lines>
         </button>
       </PopoverTrigger>
-      <PopoverContent side="right" align="start" className="w-72 p-3">
+      <EventPopover>
         <Detail title={meeting.title} when={formatRange(start, end)} badge={<StatusBadge status="scheduled" />}>
           <People people={people} />
           <MeetingLink meeting={meeting} label="Open meeting" />
         </Detail>
-      </PopoverContent>
+      </EventPopover>
     </Popover>
   );
 }
@@ -179,30 +160,19 @@ export function MeetingBlock({ meeting }: { meeting: Meeting }) {
 export function HoldBlock({ hold }: { hold: Hold }) {
   const { meeting, start, end, decision } = hold;
   const people = useParticipants(meeting);
-  const size = density(start, end);
   return (
     <Popover>
       <PopoverTrigger asChild>
         <button
           type="button"
           data-block="hold"
-          className={cn(BLOCK, ROUND[size], "border border-dashed border-status-attention bg-hatch-attention text-status-attention-text hover:border-solid data-[state=open]:border-solid")}
+          aria-label={`Hold: ${meeting.title} · ${formatRange(start, end)}`}
+          className={cn(BLOCK, "border border-dashed border-status-attention bg-hatch-attention text-status-attention-text hover:border-solid data-[state=open]:border-solid")}
         >
-          {size === "full" ? (
-            <span className="flex min-w-0 flex-1 flex-col px-1.5 py-1 leading-4 [&>*]:shrink-0">
-              <span className="truncate font-medium">{meeting.title}</span>
-              <span className="truncate">Hold · awaiting confirmation</span>
-              <span className="truncate font-mono">{span(start, end)}</span>
-            </span>
-          ) : (
-            <span className={cn("flex min-w-0 flex-1 items-center gap-1.5 px-1.5", size === "tiny" ? "leading-none" : "leading-4")}>
-              <span className="shrink-0 font-medium">Hold</span>
-              <span className="truncate">{meeting.title}</span>
-            </span>
-          )}
+          <Lines title={meeting.title} start={start} end={end} hold />
         </button>
       </PopoverTrigger>
-      <PopoverContent side="right" align="start" className="w-80 p-3">
+      <EventPopover>
         <Detail title={meeting.title} when={formatRange(start, end)} badge={<StatusBadge status="confirming" label="Hold · awaiting confirmation" />}>
           <People people={people} />
           {decision ? (
@@ -215,7 +185,7 @@ export function HoldBlock({ hold }: { hold: Hold }) {
           )}
           <MeetingLink meeting={meeting} label="How the PAs arranged this" />
         </Detail>
-      </PopoverContent>
+      </EventPopover>
     </Popover>
   );
 }
@@ -230,14 +200,15 @@ export function CollectingChip({ meeting }: { meeting: Meeting }) {
         <button
           type="button"
           data-block="collecting"
-          className="flex h-6 w-full min-w-0 items-center gap-1.5 rounded-md bg-brand-subtle px-1.5 text-left text-xs outline-none transition-colors hover:bg-brand/15 focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-brand/15"
+          aria-label={`${label}: ${meeting.title}`}
+          className="@container/request type-meta flex h-7 w-full min-w-0 items-center gap-2 rounded-md bg-brand-subtle px-2 text-left outline-none transition-colors hover:bg-brand/15 focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-brand/15"
         >
           <StatusDot status="collecting" label={label} />
-          <span className="shrink-0 text-brand">{label}</span>
+          <span className="hidden shrink-0 text-brand-hover @3xs/request:inline">{label}</span>
           <span className="truncate font-medium">{meeting.title}</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent side="bottom" align="start" className="w-80 p-3">
+      <PopoverContent side="bottom" align="start" collisionPadding={8} className="max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-1rem)] overflow-y-auto p-4 wrap-anywhere">
         <Detail
           title={meeting.title}
           when={meeting.window_start && meeting.window_end ? `Between ${formatRange(meeting.window_start, meeting.window_end)}` : undefined}
@@ -259,20 +230,20 @@ export function CollectingChip({ meeting }: { meeting: Meeting }) {
 
 // ---- a colleague's time --------------------------------------------------------------------------------
 
-/**
- * Flat, hatched, not clickable. There is nothing behind it to open. `label` says where the word goes:
- * "bottom" is for a block whose top the now-line is crossing, so the line never strikes the word through.
- */
-export function BusyBlock({ person, label = "top" }: { person: User; label?: "top" | "bottom" | false }) {
+/** No event details and no click target, even when this block overlaps one of my meetings. */
+export function BusyBlock({ person, start, end }: { person: User; start: number; end: number }) {
+  const time = `${toHHMM(start)}–${toHHMM(end)}`;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <div data-block="busy" aria-label="Busy" className={cn("flex h-full w-full cursor-default overflow-hidden border border-border-strong bg-hatch-busy px-1.5 text-xs leading-4 font-medium text-foreground-secondary", label ? "rounded-md" : "rounded-sm")}>
-          {/* The label sits on a plain chip so the hatching (and the now-line) never runs through the word. */}
-          {label && <span className={cn("h-4 truncate rounded-sm bg-muted px-1", label === "bottom" ? "mt-auto mb-0.5" : "mt-0.5")}>Busy</span>}
+        <div data-block="busy" role="img" aria-label={`${person.name} busy ${time}`} className="calendar-busy flex h-full w-full cursor-default items-center overflow-hidden rounded-md border border-border-strong bg-hatch px-1.5 text-foreground-secondary">
+          <span className="type-meta flex items-center gap-1.5 rounded-sm bg-subtle px-1">
+            <Lock className="size-3" strokeWidth={1.75} aria-hidden />Busy
+            <span className="font-mono font-normal">{time}</span>
+          </span>
         </div>
       </TooltipTrigger>
-      <TooltipContent>Only {firstName(person)}’s PA can see the details</TooltipContent>
+      <TooltipContent>{firstName(person)} is busy · {time}</TooltipContent>
     </Tooltip>
   );
 }

@@ -67,6 +67,7 @@ function Gate() {
           <Route path="calendar" element={<CalendarPage />} />
           <Route path="board" element={<BoardPage />} />
           <Route path="tasks/:taskId" element={<TaskPage />} />
+          <Route path="tasks/:taskId/runs/:runId" element={<TaskPage />} />
           <Route path="agents" element={<AgentsPage />} />
           <Route path="meetings" element={<MeetingsPage />} />
           <Route path="team" element={<TeamPage />} />

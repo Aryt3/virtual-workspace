@@ -251,6 +251,48 @@
   }
 }
 
+
+
+/* Rail and branches live in the same transformed viewport as the HTML cards. */
+.agent-canvas.react-flow {
+  --canvas-line: #e8eaf0;
+  --connector: #989fad;
+  background: #f7f8fa;
+  color-scheme: light;
+}
+.agent-canvas .agent-running {
+  background-color: color-mix(in srgb, var(--brand-subtle) 45%, var(--background));
+}
+.agent-canvas .react-flow__viewport-portal {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .question-indicator { animation: question-arrived 1.35s ease-out 2; }
+}
+@keyframes question-arrived {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--status-attention) 45%, transparent); }
+  to { box-shadow: 0 0 0 6px transparent; }
+}
+
+/* Keep both panes mounted: switching views must not reset the inspector or the canvas. */
+.execution-split,
+.execution-split > [data-panel]:first-child > div {
+  touch-action: auto !important;
+}
+@container execution (width < 48rem) {
+  .execution-split {
+    display: grid !important;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  .execution-split > [data-panel] { grid-area: 1 / 1; }
+  .execution-split > [data-slot="resizable-handle"] { display: none; }
+  /* React Flow sets visibility on individual nodes, overriding inherited visibility. */
+  .execution-split[data-pane="tree"] > :last-child,
+  .execution-split[data-pane="tree"] > :last-child *,
+  .execution-split[data-pane="inspector"] > :first-child,
+  .execution-split[data-pane="inspector"] > :first-child * { visibility: hidden !important; }
+}
+
 /* An overlay that lets the pointer through (the agent hover card) must not catch it in Radix's positioning wrapper. */
 [data-radix-popper-content-wrapper]:has(> .pointer-events-none) {
   pointer-events: none;

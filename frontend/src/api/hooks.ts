@@ -17,9 +17,12 @@ export const queryClient = new QueryClient({
 export const keys = {
   me: ["me"] as const,
   authConfig: ["authConfig"] as const,
+  run: (id: ID) => ["run", id] as const,
+  history: (pid: ID) => ["runs", "history", pid] as const,
   projectRuns: ["runs", "all"] as const,
   users: ["users"] as const,
   projects: ["projects"] as const,
+  moveTask: (pid: ID) => ["move-task", pid] as const,
   tasks: (pid: ID) => ["tasks", pid] as const,
   task: (tid: ID) => ["task", tid] as const,
   inbox: (uid: ID) => ["decisions", uid, "pending"] as const,
@@ -78,7 +81,8 @@ export function useApplyTask() {
         const rest = list.filter((t) => t.id !== task.id);
         return deleted ? rest : [...rest, task];
       });
-      if (!deleted) qc.setQueryData(keys.task(task.id), task);
+      if (deleted) void qc.invalidateQueries({ queryKey: keys.task(task.id) });
+      else qc.setQueryData(keys.task(task.id), task);
     },
     [qc],
   );
@@ -102,12 +106,16 @@ export function useAnswerDecision(decision: Decision) {
   const key = keys.inbox(decision.user_id);
   return useMutation({
     mutationFn: (answer: string) => api.answerDecision(decision.id, answer),
-    onMutate: () => {
-      const prev = qc.getQueryData<Decision[]>(key);
-      qc.setQueryData<Decision[]>(key, (l = []) => l.filter((x) => x.id !== decision.id));
-      return prev;
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey: key });
+      qc.setQueryData<Decision[]>(key, (list = []) => list.filter((d) => d.id !== decision.id));
     },
-    onError: (_e, _a, prev) => qc.setQueryData(key, prev),
+    onError: () => {
+      // Another answer or a new request may have arrived in the meantime.
+      qc.setQueryData<Decision[]>(key, (list = []) => list.some((d) => d.id === decision.id)
+        ? list : [decision, ...list].sort((a, b) => b.created_at.localeCompare(a.created_at)));
+      void qc.invalidateQueries({ queryKey: key });
+    },
   });
 }
 

@@ -1,10 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api, request } from "@/api/client";
-import { keys, useApplyTask } from "@/api/hooks";
+import { keys } from "@/api/hooks";
 import type { ID, ISODate, Meeting } from "@/api/types";
 import { dayKey } from "@/components/app";
-import { applyNode } from "@/live/applyNode";
 import { useLive } from "@/live/useLive";
 
 /** One entry of my own calendar (`GET /api/pa/calendar/{me}`; only the owner may read it). */
@@ -62,19 +61,10 @@ export function useMemory(projectId: ID | undefined) {
   return useQuery({ queryKey: keys.memory(projectId ?? ""), queryFn: () => api.memory(projectId!), enabled: !!projectId });
 }
 
-/**
- * Home's own live updates. The shell already keeps the inbox, the runs and the people current; this adds what
- * only Home shows: task titles, the agents of each run, my meetings, my calendar and the manager's memory.
- */
+/** Retain Home's calendar, meetings and memory across navigation (including Inbox confirmations). */
 export function useHomeLive(userId: ID, projectId: ID | undefined) {
   const qc = useQueryClient();
-  const applyTask = useApplyTask();
   useLive([`user:${userId}`, projectId && `project:${projectId}`], (e) => {
-    if (e.type === "task.created" || e.type === "task.updated") {
-      if (e.data.project_id === projectId) applyTask(e.data);
-    }
-    if (e.type === "task.deleted" && e.data.project_id === projectId) applyTask(e.data, true);
-    if (e.type === "agent_node.upserted") applyNode(qc, e.data);
     if (e.type === "meeting.updated") {
       const m = e.data;
       qc.setQueryData<Meeting[]>(homeKeys.meetings(userId), (l) => {

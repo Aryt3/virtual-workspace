@@ -134,9 +134,9 @@ export function shortDayLabel(day: Day): string {
 }
 
 /** "14 – 20 December 2026", "28 Dec 2026 – 3 Jan 2027" */
-export function rangeLabel(first: Day, last: Day): string {
+export function rangeLabel(first: Day, last: Day, compact = false): string {
   const [y1, y2] = [first.slice(0, 4), last.slice(0, 4)];
-  if (first.slice(0, 7) === last.slice(0, 7)) return `${dayNumber(first)} – ${dayNumber(last)} ${MONTH.format(dayUtc(first))} ${y1}`;
+  if (first.slice(0, 7) === last.slice(0, 7)) return `${dayNumber(first)}–${dayNumber(last)} ${(compact ? MONTH_SHORT : MONTH).format(dayUtc(first))} ${y1}`;
   if (y1 === y2) return `${dayNumber(first)} ${MONTH_SHORT.format(dayUtc(first))} – ${dayNumber(last)} ${MONTH_SHORT.format(dayUtc(last))} ${y1}`;
   return `${dayNumber(first)} ${MONTH_SHORT.format(dayUtc(first))} ${y1} – ${dayNumber(last)} ${MONTH_SHORT.format(dayUtc(last))} ${y2}`;
 }
@@ -208,12 +208,11 @@ export function workingSpans(person: { timezone: string; work_start: string; wor
   const start = parseHHMM(person.work_start);
   const end = parseHHMM(person.work_end);
   const out: Span[] = [];
-  if (end <= start) return out;
   const last = addDays(zoned(to, person.timezone).day, 1);
   for (let day = addDays(zoned(from, person.timezone).day, -1); day <= last; day = addDays(day, 1)) {
     if (weekdayOf(day) >= 5) continue;
     const a = Math.max(from, atZone(day, start, person.timezone).getTime());
-    const b = Math.min(to, atZone(day, end, person.timezone).getTime());
+    const b = Math.min(to, atZone(day, end <= start ? end + 1440 : end, person.timezone).getTime());
     if (b > a) out.push([a, b]);
   }
   return out;

@@ -3,7 +3,7 @@ import { Check, ChevronsUpDown, LogOut, Search, Settings } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "@/api/client";
 import { activeAgents, keys, useActiveRuns, useInbox } from "@/api/hooks";
-import { StatusDot, UserAvatar } from "@/components/app";
+import { StatusDot, UserAvatar, statusInfo } from "@/components/app";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,9 +25,11 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useLiveStatus } from "@/live/useLive";
+import { hasQuestion, needsViewer } from "@/lib/run-status";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { shortcut } from "@/lib/platform";
@@ -39,6 +41,7 @@ const ITEM = "[&>svg]:size-5 [&>svg]:stroke-[1.5] group-data-[collapsible=icon]:
 
 export function AppSidebar({ onSearch }: { onSearch: () => void }) {
   const me = useMe();
+  const { setOpenMobile } = useSidebar();
   const { pathname } = useLocation();
   const { project } = useCurrentProject();
   const inbox = useInbox(me.id);
@@ -51,13 +54,13 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
   const agentCount = active.reduce((sum, r) => sum + activeAgents(r), 0);
   // Mine first, then the rest of the team's; five at most.
   const shown = [...active].sort((a, b) => Number(b.user_id === me.id) - Number(a.user_id === me.id)).slice(0, 5);
-  const asking = new Set(pending.flatMap((d) => [d.context.run_id, d.context.task_id]).filter(Boolean));
-  const title = (taskId: string) => tasks.data?.find((t) => t.id === taskId)?.title ?? "Task";
+  const title = (taskId: string) => tasks.data?.find((t) => t.id === taskId)?.title;
+  const runTitles = shown.map((r) => title(r.task_id));
 
   const item = (n: NavItem, badge?: { count: number; attention?: boolean }) => (
     <SidebarMenuItem key={n.to}>
       <SidebarMenuButton asChild isActive={isActive(n, pathname)} tooltip={n.label} className={ITEM}>
-        <Link to={n.to}>
+        <Link to={n.to} aria-current={pathname === n.to ? "page" : undefined} onClick={() => setOpenMobile(false)}>
           <n.icon />
           <span>{n.label}</span>
         </Link>
@@ -89,7 +92,7 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
             <ProjectSwitcher />
           </SidebarMenuItem>
           <SidebarMenuItem>
-            <SidebarMenuButton onClick={onSearch} tooltip={`Search (${shortcut("K")})`} className={cn(ITEM, "text-muted-foreground")}>
+            <SidebarMenuButton onClick={() => { setOpenMobile(false); onSearch(); }} tooltip={`Search (${shortcut("K")})`} className={cn(ITEM, "text-muted-foreground")}>
               <Search />
               <span className="flex-1">Search</span>
               <kbd className="type-meta rounded border bg-background px-1 text-muted-foreground">{shortcut("K")}</kbd>
@@ -98,7 +101,7 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
         </SidebarMenu>
       </SidebarHeader>
 
-      <SidebarContent>
+      <SidebarContent className="group-data-[collapsible=icon]:overflow-y-auto">
         <SidebarGroup>
           <SidebarGroupLabel>Me</SidebarGroupLabel>
           <SidebarGroupContent>
@@ -115,20 +118,33 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
           <SidebarGroup className="group-data-[collapsible=icon]:hidden">
             <SidebarGroupLabel>Running now</SidebarGroupLabel>
             <SidebarGroupContent>
-              <SidebarMenu>
+              <SidebarMenu className="gap-0.5">
                 {shown.map((r) => {
-                  const needsMe = asking.has(r.id) || asking.has(r.task_id);
+                  const mine = needsViewer(r, pending);
+                  const status = mine || hasQuestion(r) ? "waiting" : r.status;
+                  const label = mine ? "Needs you" : statusInfo(status).label;
+                  const name = title(r.task_id) ?? "Task";
+                  // When similar titles would truncate identically, preserve the distinguishing suffix.
+                  const similar = name.length > 24 && runTitles.some((other) => other !== name && other?.startsWith(name.slice(0, 20)));
+                  const active = pathname === `/tasks/${r.task_id}`;
                   return (
                     <SidebarMenuItem key={r.id}>
-                      <SidebarMenuButton asChild isActive={pathname === `/tasks/${r.task_id}`} className="gap-2.5">
-                        <Link to={`/tasks/${r.task_id}`}>
-                          <span className="flex size-5 shrink-0 items-center justify-center">
-                            <StatusDot status={needsMe ? "waiting" : r.status} />
-                          </span>
-                          <span className="truncate text-13">{title(r.task_id)}</span>
-                          {needsMe && <span className="type-meta ml-auto shrink-0 text-status-attention-text">Needs you</span>}
-                        </Link>
-                      </SidebarMenuButton>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <SidebarMenuButton asChild isActive={active} className={cn("h-7 gap-2 px-2 text-13", mine && "text-status-attention-text")}>
+                            <Link to={`/tasks/${r.task_id}`} aria-label={`${name}, ${label}`} aria-current={active ? "page" : undefined} onClick={() => setOpenMobile(false)}>
+                              <StatusDot status={status} label={label} pulse={false} />
+                              {tasks.isLoading ? <Skeleton className="h-3 w-36" /> : (
+                                <span className="flex min-w-0 flex-1">
+                                  <span className="min-w-0 truncate">{similar ? name.slice(0, -11) : name}</span>
+                                  {similar && <span className="shrink-0 whitespace-pre">{name.slice(-11)}</span>}
+                                </span>
+                              )}
+                            </Link>
+                          </SidebarMenuButton>
+                        </TooltipTrigger>
+                        <TooltipContent side="right" className="max-w-72 wrap-anywhere">{name} · {label}</TooltipContent>
+                      </Tooltip>
                     </SidebarMenuItem>
                   );
                 })}
@@ -197,6 +213,7 @@ function ProjectSwitcher() {
 function UserMenu() {
   const me = useMe();
   const { signOut } = useSession();
+  const { setOpenMobile } = useSidebar();
   const nav = useNavigate();
   return (
     <DropdownMenu>
@@ -213,7 +230,7 @@ function UserMenu() {
           <span className="truncate text-xs text-muted-foreground">{me.username ? `@${me.username}` : me.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => nav("/settings")}>
+        <DropdownMenuItem onSelect={() => { setOpenMobile(false); nav("/settings"); }}>
           <Settings strokeWidth={1.5} />
           Settings
         </DropdownMenuItem>

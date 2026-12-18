@@ -21,7 +21,7 @@ const STATUS: Record<string, StatusInfo> = {
   pending: { tone: "pending", label: "Pending", icon: CircleDashed },
   starting: { tone: "running", label: "Starting" },
   running: { tone: "running", label: "Running" },
-  waiting: { tone: "attention", label: "Needs you", icon: CircleAlert },
+  waiting: { tone: "attention", label: "Needs input", icon: CircleAlert },
   paused: { tone: "paused", label: "Paused", icon: Pause },
   done: { tone: "done", label: "Done", icon: Check },
   failed: { tone: "failed", label: "Failed", icon: X },

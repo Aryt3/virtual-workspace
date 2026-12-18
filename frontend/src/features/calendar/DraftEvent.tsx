@@ -2,14 +2,14 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "@/api/client";
 import type { CalendarEvent } from "@/api/types";
-import { TimeSelect } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { Popover } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { useMe } from "@/session";
+import { EventPopover, EventTimeFields } from "./EventPopover";
 import type { GridSelection } from "./TimeGrid";
-import { atZone, parseHHMM, shortDayLabel, toHHMM, type Day } from "./zone";
+import { atZone, toHHMM, type Day } from "./zone";
 
 interface Props {
   /** The column is the day. */
@@ -41,9 +41,9 @@ export function DraftEvent({ selection, live, onChange, onClose, onSaved }: Prop
   });
 
   const block = (
-    <div data-block="draft" className="flex h-full w-full flex-col overflow-hidden rounded-md border-l-2 border-brand bg-brand/20 px-1.5 py-0.5 text-xs leading-4 shadow-lift">
-      <span className="truncate font-medium">{title.trim() || "New event"}</span>
-      <span className="truncate font-mono text-brand">
+    <div data-block="draft" className="flex h-full w-full flex-col-reverse justify-end overflow-hidden rounded-md border-l-2 border-brand bg-brand-subtle px-1.5 py-0.5 text-xs leading-4 shadow-lift">
+      <span className="shrink-0 truncate font-medium">{title.trim() || "New event"}</span>
+      <span className="shrink-0 truncate font-mono text-brand">
         {toHHMM(selection.start)}–{toHHMM(selection.end)}
       </span>
     </div>
@@ -52,8 +52,8 @@ export function DraftEvent({ selection, live, onChange, onClose, onSaved }: Prop
 
   return (
     <Popover open onOpenChange={(open) => !open && onClose()}>
-      <PopoverAnchor asChild>{block}</PopoverAnchor>
-      <PopoverContent side="right" align="start" sideOffset={8} className="w-80 p-3">
+      {block}
+      <EventPopover>
         <form
           className="grid gap-3"
           onSubmit={(e) => {
@@ -62,12 +62,7 @@ export function DraftEvent({ selection, live, onChange, onClose, onSaved }: Prop
           }}
         >
           <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a title" aria-label="Title" autoFocus autoComplete="off" />
-          <div className="flex items-center gap-2">
-            <span className="mr-auto text-13 text-foreground-secondary">{shortDayLabel(day)}</span>
-            <TimeSelect value={toHHMM(selection.start)} onChange={(v) => onChange({ ...selection, start: parseHHMM(v) })} aria-label="Starts" />
-            <span className="text-muted-foreground">–</span>
-            <TimeSelect value={toHHMM(selection.end)} onChange={(v) => onChange({ ...selection, end: parseHHMM(v) || 1440 })} aria-label="Ends" />
-          </div>
+          <EventTimeFields day={day} start={selection.start} end={selection.end} onStart={(start) => onChange({ ...selection, start })} onEnd={(end) => onChange({ ...selection, end })} />
           <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes, only for you and your PA" aria-label="Notes" rows={2} className="min-h-0 resize-none" />
           {(!valid || save.isError) && (
             <p role="alert" className="type-small text-destructive">
@@ -83,7 +78,7 @@ export function DraftEvent({ selection, live, onChange, onClose, onSaved }: Prop
             </Button>
           </div>
         </form>
-      </PopoverContent>
+      </EventPopover>
     </Popover>
   );
 }

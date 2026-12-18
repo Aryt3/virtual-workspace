@@ -1,11 +1,13 @@
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Bot, CalendarClock, ChevronsUpDown, CircleHelp, ClipboardList, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { useAnswerDecision, useUsers } from "@/api/hooks";
+import { toast } from "sonner";
+import { useAnswerDecision, useTask, useUsers } from "@/api/hooks";
 import type { Decision } from "@/api/types";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { CandidatePicker } from "./candidate-picker";
 
@@ -36,7 +38,7 @@ export function DecisionContextLink({ decision, className }: { decision: Decisio
     <Link
       to={ctx.to}
       data-slot="decision-context"
-      className={cn("inline-flex items-center gap-1 text-13 text-brand underline-offset-4 hover:underline", className)}
+      className={cn("inline-flex shrink-0 items-center gap-1 rounded-sm text-13 text-brand underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2", className)}
     >
       {ctx.label}
       <ArrowRight className="size-3.5" strokeWidth={1.5} aria-hidden />
@@ -103,10 +105,17 @@ interface DecisionActionsProps {
  */
 export function DecisionActions({ decision, size = "sm", onAnswered, floating = false, className }: DecisionActionsProps) {
   useOnScreen(decision.id, !floating);
+  const qc = useQueryClient();
   const answer = useAnswerDecision(decision);
-  const [text, setText] = useState("");
+  const draftKey = ["decisionDraft", decision.user_id, decision.id];
   const send = (a: string) => {
-    answer.mutate(a);
+    if (answer.isPending) return;
+    // The optimistic removal unmounts the form before the request settles. Per-call
+    // mutate callbacks would never run; keep the draft until the server accepts it.
+    void answer.mutateAsync(a).then(
+      () => qc.removeQueries({ queryKey: draftKey, exact: true }),
+      (error: Error) => toast.error("Could not send your answer", { description: error.message }),
+    );
     onAnswered?.(a);
   };
 
@@ -125,49 +134,73 @@ export function DecisionActions({ decision, size = "sm", onAnswered, floating = 
           )}
         </div>
       ) : (
-        <form
-          className="flex items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (text.trim()) send(text.trim());
-          }}
-        >
-          <Input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Type your answer"
-            aria-label="Answer"
-            className={cn("min-w-0 flex-1", size === "sm" && "h-7 text-13")}
-          />
-          <Button size={size} disabled={!text.trim() || answer.isPending}>
-            Send
-          </Button>
-        </form>
+        <Reply key={decision.id} draftKey={draftKey} size={size} pending={answer.isPending} send={send} />
       )}
       {answer.isError && <p className="type-small text-destructive">{(answer.error as Error).message}</p>}
     </div>
   );
 }
 
-/** "Delegate": hand the decision on. Best match (the backend picks) first, then people in ranked order. */
+/** Session-only, shared by the inbox, task inspector, Home and toast. Never sent on refetch. */
+function Reply({ draftKey, size, pending, send }: { draftKey: string[]; size: "sm" | "default"; pending: boolean; send(answer: string): void }) {
+  const qc = useQueryClient();
+  const { data: draft } = useQuery<string>({ queryKey: draftKey, queryFn: skipToken, gcTime: Infinity });
+  const [text, setText] = useState(draft ?? "");
+  const compact = size === "sm";
+  return (
+    <form
+      className={cn("flex gap-2", compact ? "items-end" : "flex-col")}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (text.trim()) send(text.trim());
+      }}
+    >
+      <Textarea
+        rows={compact ? 1 : 3}
+        value={text}
+        readOnly={pending}
+        onChange={(e) => {
+          setText(e.target.value);
+          qc.setQueryData(draftKey, e.target.value);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          if (!e.repeat) e.currentTarget.form?.requestSubmit();
+        }}
+        placeholder="Type your answer"
+        aria-label="Answer"
+        className={cn("min-w-0 resize-none bg-background", compact ? "max-h-[min(8rem,25dvh)] min-h-7 flex-1 py-[3px] text-13" : "max-h-[30dvh] min-h-24 [@media(max-height:32rem)]:min-h-12")}
+      />
+      <div className={cn("flex items-center justify-between gap-2", compact && "shrink-0")}>
+        {!compact && <span className="text-xs text-muted-foreground">Enter to send · Shift + Enter for a new line</span>}
+        <Button size={size} disabled={!text.trim() || pending}>Send</Button>
+      </div>
+    </form>
+  );
+}
+
+/** "Delegate": hand the decision on. Auto-match first, then people in ranked order. */
 function DelegatePicker({ decision, size, disabled, onPick }: { decision: Decision; size: "sm" | "default"; disabled: boolean; onPick: (answer: string) => void }) {
   const [open, setOpen] = useState(false);
   const users = useUsers();
+  const skills = useTask(open ? decision.context.task_id : undefined).data?.required_expertise;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button size={size} variant="outline" disabled={disabled} role="combobox" aria-expanded={open}>
+        <Button size={size} variant="outline" disabled={disabled} role="combobox" aria-label="Delegate" aria-expanded={open}>
           Delegate
           <ChevronsUpDown className="text-muted-foreground" strokeWidth={1.5} />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 p-0">
+      <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-0 [&_[cmdk-list]]:max-h-[min(18rem,calc(var(--radix-popover-content-available-height)-3rem))]">
         <CandidatePicker
           taskId={decision.context.task_id}
           people={users.data ?? []}
           enabled={open}
           placeholder="Delegate to…"
-          auto={{ label: "Best match", hint: "Next by expertise" }}
+          requiredExpertise={skills}
+          auto={{ label: "Auto-match", hint: skills ? (skills.length ? "Skills, then workload" : "Fewest open tasks") : "Next candidate" }}
           excludeId={decision.user_id}
           onPick={(userId) => {
             setOpen(false);

@@ -1,5 +1,5 @@
-import { ChevronLeft, ChevronRight, Lock, Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, Lock, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { useSearchParams } from "react-router-dom";
 import { PageActions, RequestMeetingDialog, SegmentedControl } from "@/components/app";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { useMyMeetings } from "./data";
 import { MyWeek } from "./MyWeek";
 import { TeamDay, type MeetingDraft } from "./TeamDay";
 import { useNow } from "./TimeGrid";
-import { addDays, dayToPickerDate, isDay, longDayLabel, pickerDateToDay, rangeLabel, today, weekNumber, weekStart, type Day } from "./zone";
+import { addDays, dayToPickerDate, isDay, longDayLabel, pickerDateToDay, rangeLabel, shortDayLabel, today, weekNumber, weekStart, type Day } from "./zone";
 
 type View = "mine" | "team";
 type Span = "day" | "week";
@@ -26,6 +26,7 @@ export function CalendarPage() {
   const tz = me.timezone;
   const now = useNow();
   const [params, setParams] = useSearchParams();
+  const [navigating, navigate] = useTransition();
 
   const view: View = params.get("view") === "team" ? "team" : "mine";
   const span: Span = view === "team" || params.get("span") === "day" ? "day" : "week";
@@ -37,7 +38,7 @@ export function CalendarPage() {
 
   const update = useCallback(
     (next: { view?: View; span?: Span; date?: Day | null }) =>
-      setParams(
+      navigate(() => setParams(
         (prev) => {
           const p = new URLSearchParams(prev);
           const put = (k: string, v: string | null | undefined, fallback: string) => (v && v !== fallback ? p.set(k, v) : p.delete(k));
@@ -47,30 +48,32 @@ export function CalendarPage() {
           return p;
         },
         { replace: true },
-      ),
-    [setParams],
+      )),
+    [navigate, setParams],
   );
   const step = useCallback((n: number) => update({ date: addDays(date, n * days) }), [update, date, days]);
+  const showDay = useCallback((day: Day) => update({ date: day, view: "mine", span: "day" }), [update]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [contenteditable=true], [role=dialog], [role=listbox], [role=menu]")) return;
+      if (e.key.startsWith("Arrow") && target?.closest("[data-slot=segmented-control]")) return;
       const key = e.key.toLowerCase();
       if (key === "t") update({ date: null });
       else if (key === "arrowleft" || key === "k") step(-1);
       else if (key === "arrowright" || key === "j") step(1);
-      else if (key === "d" && view === "mine") update({ span: "day" });
-      else if (key === "w" && view === "mine") update({ span: "week" });
+      else if (key === "d") update({ view: "mine", span: "day" });
+      else if (key === "w") update({ view: "mine", span: "week" });
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [update, step, view]);
+  }, [update, step]);
 
-  const { meetings } = useMyMeetings(me);
+  const { meetings, query } = useMyMeetings(me);
   const [dialog, setDialog] = useState<{ open: boolean; draft: MeetingDraft | null }>({ open: false, draft: null });
   // A dragged band prefills the shared dialog: the people in the columns and exactly that window.
   const defaults = useMemo(
@@ -83,45 +86,52 @@ export function CalendarPage() {
 
   const [jump, setJump] = useState(false);
   const label = span === "week" ? rangeLabel(first, addDays(first, 6)) : longDayLabel(first);
+  const compactLabel = span === "week" ? rangeLabel(first, addDays(first, 6), true) : `${shortDayLabel(first)} ${first.slice(0, 4)}`;
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="@container/calendar flex h-full min-h-0 flex-col">
       <PageActions>
-        <Button onClick={() => setDialog({ open: true, draft: null })}>
+        <Button aria-label="Request a meeting" onClick={() => setDialog({ open: true, draft: null })}>
           <Plus strokeWidth={1.5} />
-          Request a meeting
+          <span className="max-[360px]:hidden">Request a meeting</span>
+          <span className="min-[360px]:hidden">Meeting</span>
         </Button>
       </PageActions>
 
-      <div className="grid gap-2 px-6 pt-4 pb-3">
-        <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
-          <div className="flex items-center gap-1">
-            <Hint label="Today" keys="T">
-              <Button variant="outline" onClick={() => update({ date: null })} disabled={date === todayDay} className="mr-1">
-                Today
-              </Button>
-            </Hint>
-            <Hint label={span === "week" ? "Previous week" : "Previous day"} keys="←">
-              <Button variant="ghost" size="icon" aria-label={span === "week" ? "Previous week" : "Previous day"} onClick={() => step(-1)}>
-                <ChevronLeft strokeWidth={1.5} />
-              </Button>
-            </Hint>
-            <Hint label={span === "week" ? "Next week" : "Next day"} keys="→">
-              <Button variant="ghost" size="icon" aria-label={span === "week" ? "Next week" : "Next day"} onClick={() => step(1)}>
-                <ChevronRight strokeWidth={1.5} />
-              </Button>
-            </Hint>
-          </div>
+      <div className="grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-2 px-3 py-3 @lg/calendar:px-5 @xl/calendar:grid-cols-[auto_1fr_auto] @3xl/calendar:gap-x-4 @3xl/calendar:px-6 @3xl/calendar:py-4">
+        <div className="flex items-center rounded-md border bg-background @max-xl/calendar:col-start-2 @max-xl/calendar:row-start-1">
+          <Hint label={`Previous ${span}`} keys="←">
+            <Button variant="ghost" size="icon" aria-label={`Previous ${span}`} onClick={() => step(-1)}>
+              <ChevronLeft strokeWidth={1.75} />
+            </Button>
+          </Hint>
+          <Hint label="Today" keys="T">
+            <Button variant="ghost" onClick={() => update({ date: null })} className="rounded-none border-x px-2 @lg/calendar:px-3">
+              Today
+            </Button>
+          </Hint>
+          <Hint label={`Next ${span}`} keys="→">
+            <Button variant="ghost" size="icon" aria-label={`Next ${span}`} onClick={() => step(1)}>
+              <ChevronRight strokeWidth={1.75} />
+            </Button>
+          </Hint>
+        </div>
+        <div className="flex min-w-0 items-center gap-3 @max-xl/calendar:col-start-1 @max-xl/calendar:row-start-1">
           <Popover open={jump} onOpenChange={setJump}>
-            <PopoverTrigger asChild>
-              <button type="button" className="-mx-1.5 rounded-md px-1.5 outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-accent" aria-label={`${label}. Go to a date`}>
-                <h1 className="type-page tabular-nums">{label}</h1>
-              </button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="w-auto p-0">
+            <h1 className="type-section min-w-0 tabular-nums @3xl/calendar:type-page" aria-live="polite">
+              <PopoverTrigger asChild>
+                <button type="button" className="-mx-1.5 flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-accent" aria-label={`${label}. Go to a date`}>
+                  <span className="hidden @3xl/calendar:inline">{label}</span>
+                  <span className="@3xl/calendar:hidden">{compactLabel}</span>
+                  <ChevronDown strokeWidth={1.5} className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                </button>
+              </PopoverTrigger>
+            </h1>
+            <PopoverContent align="start" collisionPadding={8} className="max-h-(--radix-popover-content-available-height) w-auto overflow-y-auto p-0">
               <Calendar
                 mode="single"
                 weekStartsOn={1}
+                today={dayToPickerDate(todayDay)}
                 defaultMonth={dayToPickerDate(date)}
                 selected={dayToPickerDate(date)}
                 onSelect={(d) => {
@@ -131,41 +141,36 @@ export function CalendarPage() {
               />
             </PopoverContent>
           </Popover>
-          {span === "week" && <span className="font-mono text-xs text-muted-foreground">W{weekNumber(first)}</span>}
-
-          <div className="ml-auto flex items-center gap-2">
-            {view === "mine" && (
-              <SegmentedControl
-                value={span}
-                onChange={(v) => update({ span: v })}
-                aria-label="Range"
-                options={[
-                  { value: "day", label: "Day" },
-                  { value: "week", label: "Week" },
-                ]}
-              />
-            )}
-            <SegmentedControl
-              value={view}
-              onChange={(v) => update({ view: v })}
-              aria-label="Whose calendar"
-              options={[
-                { value: "mine", label: "My week" },
-                { value: "team", label: "Team" },
-              ]}
-            />
-          </div>
+          {span === "week" && <span className="type-meta hidden whitespace-nowrap text-muted-foreground @4xl/calendar:inline">Week {weekNumber(first)}</span>}
         </div>
-        <p className="type-small flex items-center gap-1.5 text-muted-foreground">
-          <Lock className="size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
-          Calendars stay with their owner’s PA. You see free and busy only.
-        </p>
+        <div className="flex items-center justify-between gap-2 @max-xl/calendar:col-span-2">
+          <span className="type-meta flex items-center gap-1.5 text-muted-foreground @xl/calendar:hidden @4xl/calendar:mr-2 @4xl/calendar:flex">
+            <Lock className="size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
+            <span className="hidden @5xl/calendar:inline">{view === "team" ? "You see others’ busy times only" : "Others see busy times only"}</span>
+            <span className="@5xl/calendar:hidden">{view === "team" ? "Busy times only" : "Private events"}</span>
+          </span>
+          <SegmentedControl<Span | "team">
+            value={view === "team" ? "team" : span}
+            onChange={(v) => update(v === "team" ? { view: "team" } : { view: "mine", span: v })}
+            aria-label="Calendar view"
+            options={[
+              { value: "day", label: "Day" },
+              { value: "week", label: "Week" },
+              { value: "team", label: "Team" },
+            ]}
+          />
+        </div>
       </div>
 
+      {query.isError && (
+        <p role="alert" className="type-small flex items-center gap-2 border-t px-4 py-1 text-destructive">
+          Couldn’t load meetings. <Button variant="link" size="sm" onClick={() => query.refetch()}>Retry</Button>
+        </p>
+      )}
       {view === "mine" ? (
-        <MyWeek me={me} first={first} days={days} now={now} meetings={meetings} />
+        <MyWeek me={me} first={first} date={date} days={days} now={now} meetings={meetings} onDay={showDay} />
       ) : (
-        <TeamDay me={me} day={first} now={now} meetings={meetings} requesting={dialog.open ? dialog.draft : null} onRequest={(draft) => setDialog({ open: true, draft })} />
+        <TeamDay me={me} day={first} now={now} meetings={meetings} meetingsReady={!navigating && query.isSuccess && !query.isFetching} requesting={dialog.open ? dialog.draft : null} onRequest={(draft) => setDialog({ open: true, draft })} />
       )}
 
       <RequestMeetingDialog open={dialog.open} onOpenChange={(open) => setDialog((d) => ({ ...d, open }))} defaults={defaults} />

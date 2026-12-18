@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { latestAttempt } from "@/lib/run-status";
 import { mockEnabled } from "@/mock";
 import { hasContainer } from "./Inspector";
 
@@ -39,48 +40,61 @@ function useTick(since: string | undefined, active: boolean) {
 }
 
 /** "Running · 12m": the run's status and how long it has been going, or took. */
-export function RunChip({ run, askedName }: { run: Run; askedName?: string }) {
+export function RunChip({ run, waiting, settling }: { run: Run; waiting?: string; settling?: boolean }) {
   const active = isActiveRun(run);
   useTick(run.created_at, active);
-  const time = active ? formatDuration(run.created_at) : run.status === "done" && run.finished_at ? formatDuration(run.created_at, run.finished_at) : null;
-  const label =
-    run.status === "waiting"
-      ? askedName
-        ? `Waiting on ${askedName}`
-        : askedName === ""
-          ? "Waiting for an answer"
-          : "Needs you"
-      : { starting: "Starting", running: "Running", paused: "Paused", done: "Done", failed: "Failed", stopped: "Stopped" }[run.status];
-  return <StatusBadge status={run.status} label={time ? `${label} · ${time}` : label} className="tabular-nums" />;
+  // A parent awaiting its children can remain running until Resume. Bound the transition
+  // copy; the node badges themselves always follow the stream, never a timer.
+  const [requested, setRequested] = useState(false);
+  useEffect(() => {
+    setRequested(false);
+    if (!settling) return;
+    const timer = setTimeout(() => setRequested(true), 8000);
+    return () => clearTimeout(timer);
+  }, [run.id, settling]);
+  const time = active ? formatDuration(run.created_at) : run.finished_at ? formatDuration(run.created_at, run.finished_at) : null;
+  if (settling) return <StatusBadge status="paused" label={requested ? "Pause requested" : "Pausing · finishing current step"} className="bg-muted text-foreground-secondary" />;
+  const status = waiting && run.status !== "paused" ? "waiting" : run.status;
+  const label = status === "waiting" ? waiting ?? "Needs input" : status[0].toUpperCase() + status.slice(1);
+  return <StatusBadge status={status} label={time ? `${label} · ${time}` : label} className="max-w-full overflow-hidden tabular-nums" />;
 }
 
 interface TaskHeaderProps {
   task: Task;
   run: Run | null;
   people: Map<ID, Person>;
-  /** Who the run is waiting on, when that is not the viewer: a first name, or "" for "someone on the team". */
-  askedName?: string;
+  waiting?: string;
+  settling?: boolean;
+  historical?: boolean;
   /** Run controls, right-aligned. */
   children?: ReactNode;
 }
 
 /** Title, where the task stands, who owns it, and the run chip; the run's controls on the right. */
-export function TaskHeader({ task, run, people, askedName, children }: TaskHeaderProps) {
+export function TaskHeader({ task, run, people, waiting, settling, historical, children }: TaskHeaderProps) {
   const assignee = task.assignee_id ? people.get(task.assignee_id) : null;
   return (
-    <header className="flex min-h-14 shrink-0 items-center gap-4 border-b px-6 py-3">
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <h1 className="type-page truncate">{task.title}</h1>
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="type-meta rounded-md bg-muted px-1.5 py-0.5 text-foreground-secondary">{TASK_STATUS[task.status] ?? task.status}</span>
-          {run && <RunChip run={run} askedName={askedName} />}
-          <span className="ml-1 flex items-center gap-1.5 text-13 text-foreground-secondary">
-            <UserAvatar user={assignee} size={20} />
-            {assignee ? assignee.name : <span className="text-muted-foreground">Unassigned</span>}
-          </span>
+    <header className="@container shrink-0 border-b">
+      <div className="flex items-center gap-2 px-3 py-2 @min-[52rem]:gap-4 @min-[52rem]:px-5 @min-[52rem]:py-3 @max-[40rem]:flex-wrap">
+        <div className="flex min-w-0 flex-1 items-center gap-3 @max-[40rem]:contents @max-[64rem]:flex-wrap @max-[64rem]:gap-y-1">
+          <h1 className="type-page min-w-0 truncate @max-[64rem]:basis-full @max-[64rem]:text-base @max-[40rem]:line-clamp-2 @max-[40rem]:wrap-anywhere @max-[40rem]:whitespace-normal" title={task.title}>{task.title}</h1>
+          <div className="flex min-w-0 max-w-full shrink-0 items-center gap-2 @max-[40rem]:mr-auto" aria-live="polite">
+            {run && <RunChip run={run} waiting={waiting} settling={settling} />}
+            {historical ? (
+              <span className="type-meta text-muted-foreground">Run history · View only</span>
+            ) : (
+              <>
+                <span className="type-small text-foreground-secondary @max-[74rem]:hidden">{TASK_STATUS[task.status] ?? task.status}</span>
+                <span className="flex min-w-0 items-center gap-1.5 text-13 text-foreground-secondary @max-[26rem]:hidden">
+                  <UserAvatar user={assignee} size={20} />
+                  <span className="max-w-32 truncate @max-[74rem]:hidden">{assignee?.name ?? "Unassigned"}</span>
+                </span>
+              </>
+            )}
+          </div>
         </div>
+        {children && <div className="flex shrink-0 items-center gap-1.5 @max-[40rem]:max-w-full @max-[40rem]:flex-wrap @max-[40rem]:[&>button]:px-2 @max-[26rem]:[&>button]:gap-1 @max-[26rem]:[&>button]:px-1.5">{children}</div>}
       </div>
-      {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
     </header>
   );
 }
@@ -88,7 +102,9 @@ export function TaskHeader({ task, run, people, askedName, children }: TaskHeade
 /** Deploy, Pause or Resume, Stop, Share. What is offered follows the run's state. */
 export function RunControls({ task, run }: { task: Task; run: Run | null }) {
   const qc = useQueryClient();
-  const setRun = (next: Run) => qc.setQueryData(keys.taskRun(task.id), next);
+  const setRun = (next: Run) => qc.setQueryData<Run | null>(keys.taskRun(task.id), (current) =>
+    latestAttempt(current ?? null, next),
+  );
   const fail = (title: string) => (e: unknown) => toast.error(title, { description: (e as Error).message });
 
   const deploy = useMutation({
@@ -116,7 +132,9 @@ export function RunControls({ task, run }: { task: Task; run: Run | null }) {
       {active && run.status !== "starting" && !run.demo && (
         <Button variant="outline" disabled={action.isPending} onClick={() => action.mutate(run.status === "paused" ? "resume" : "pause")}>
           {run.status === "paused" ? <Play strokeWidth={1.5} /> : <Pause strokeWidth={1.5} />}
-          {run.status === "paused" ? "Resume" : "Pause"}
+          {action.isPending && action.variables !== "stop"
+            ? action.variables === "resume" ? "Resuming…" : "Pausing…"
+            : run.status === "paused" ? "Resume" : "Pause"}
         </Button>
       )}
       {active && (
@@ -133,7 +151,7 @@ export function RunControls({ task, run }: { task: Task; run: Run | null }) {
         >
           <Button variant="outline" disabled={action.isPending}>
             <Square strokeWidth={1.5} />
-            Stop
+            {action.isPending && action.variables === "stop" ? "Stopping…" : "Stop"}
           </Button>
         </Confirm>
       )}
@@ -152,6 +170,7 @@ export function RunControls({ task, run }: { task: Task; run: Run | null }) {
       )}
       <Button
         variant="outline"
+        aria-label="Share"
         disabled={share.isPending}
         onClick={() => {
           setShareOpen(true);
@@ -159,7 +178,7 @@ export function RunControls({ task, run }: { task: Task; run: Run | null }) {
         }}
       >
         <Share2 strokeWidth={1.5} />
-        Share
+        <span className="@max-[30rem]:sr-only">Share</span>
       </Button>
       {!active && (
         <Button disabled={deploy.isPending} onClick={() => deploy.mutate()}>

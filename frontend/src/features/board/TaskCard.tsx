@@ -1,13 +1,13 @@
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { useMutation } from "@tanstack/react-query";
-import { ArrowUpRight, Check, Ellipsis, Send, Trash2, UserRound } from "lucide-react";
-import { useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { ArrowUpRight, Check, Ellipsis, PencilLine, Send, Trash2, UserRound } from "lucide-react";
+import { useId, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/api/client";
 import { firstName, useApplyTask } from "@/api/hooks";
 import type { ID, RunStatus, Task, User } from "@/api/types";
-import { CandidatePicker, NeedsYouBadge, StatusDot, UserAvatar, statusInfo } from "@/components/app";
+import { CandidatePicker, Digits, StatusDot, UserAvatar, statusInfo } from "@/components/app";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,16 +32,24 @@ import {
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/session";
+import { TaskDetails } from "./TaskDetails";
 
 /** What the agents on a task are doing, when it has a live run. */
 export interface TaskAgents {
   status: RunStatus;
   /** Agents currently working or waiting. */
   agents: number;
-  /** An agent is asking a person something. */
-  asking: boolean;
-  /** First name of the person being asked, when it is not me. */
-  askingUser?: string;
+  needsViewer: boolean;
+}
+
+export function cardSurface(agents?: TaskAgents) {
+  if (agents?.status === "waiting") {
+    return "border-status-attention-border bg-status-attention-subtle hover:border-status-attention/70";
+  }
+  if (agents?.status === "starting" || agents?.status === "running") {
+    return "border-brand/25 bg-brand-subtle/70 hover:border-brand/55";
+  }
+  return "bg-card hover:border-placeholder hover:bg-subtle";
 }
 
 interface CardProps {
@@ -51,76 +59,100 @@ interface CardProps {
 }
 
 /** A card on the board: draggable, a drop target for ordering, and a link to its task. */
-export function TaskCard({ task, users, agents, ghost }: CardProps & { ghost: boolean }) {
-  const drag = useDraggable({ id: task.id });
+export function TaskCard({ task, users, agents, ghost, moving }: CardProps & { ghost: boolean; moving: boolean }) {
+  const drag = useDraggable({ id: task.id, disabled: moving });
   const drop = useDroppable({ id: `card:${task.id}` });
-  const nav = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const metadataId = useId();
   return (
     <div
       ref={(el) => {
         drag.setNodeRef(el);
         drop.setNodeRef(el);
       }}
-      {...drag.listeners}
-      {...drag.attributes}
-      aria-label={task.title}
       className={cn(
-        "group/card relative cursor-pointer touch-none rounded-lg border bg-card outline-none transition-colors select-none hover:border-border-strong focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "group/card relative rounded-lg border transition-colors select-none has-[a:focus-visible]:border-ring has-[a:focus-visible]:ring-[3px] has-[a:focus-visible]:ring-ring/25",
+        cardSurface(agents),
         menuOpen && "border-border-strong",
-        ghost && "opacity-40",
+        ghost && "opacity-30",
       )}
-      onClick={() => nav(`/tasks/${task.id}`)}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return;
-        if (e.key === "Enter") nav(`/tasks/${task.id}`);
-        else drag.listeners?.onKeyDown?.(e);
-      }}
     >
-      <TaskCardBody task={task} users={users} agents={agents} />
-      {!ghost && <CardMenu task={task} users={users} open={menuOpen} onOpenChange={setMenuOpen} />}
+      <Link
+        to={`/tasks/${task.id}`}
+        draggable={false}
+        ref={drag.setActivatorNodeRef}
+        {...drag.listeners}
+        className="block rounded-lg outline-none [-webkit-touch-callout:none]"
+        aria-label={task.title}
+        aria-describedby={`${metadataId} ${drag.attributes["aria-describedby"]}`}
+        title={task.title}
+        onClick={(e) => { if (ghost) e.preventDefault(); }}
+      >
+        <TaskCardBody task={task} users={users} agents={agents} metadataId={metadataId} />
+      </Link>
+      {!ghost && !moving && <CardMenu task={task} users={users} agents={agents} open={menuOpen} onOpenChange={setMenuOpen} />}
     </div>
   );
 }
 
 /** The card's content, shared by the card in its column and the copy that follows the pointer during a drag. */
-export function TaskCardBody({ task, users, agents }: CardProps) {
+export function TaskCardBody({ task, users, agents, metadataId }: CardProps & { metadataId?: string }) {
+  const me = useMe();
   const assignee = task.assignee_id ? users.get(task.assignee_id) : null;
   const offered = task.offered_to_id ? users.get(task.offered_to_id) : null;
   const tags = task.required_expertise.slice(0, 2);
+  const waiting = agents?.status === "waiting";
+  const label = agents && (waiting ? (agents.needsViewer ? "Needs you" : "Needs input") : statusInfo(agents.status).label);
+  const count = agents?.agents ? `${agents.agents} ${agents.agents === 1 ? "agent" : "agents"}` : null;
   return (
-    <div className="flex flex-col gap-2 p-3">
-      <p className="type-title line-clamp-2 pr-5 [overflow-wrap:anywhere]">{task.title}</p>
-      <div className="flex h-5 items-center gap-2">
-        {agents && (
-          <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-foreground-secondary">
-            {/* When an agent is asking, the badge next to this carries the status. */}
-            {!agents.asking && <StatusDot status={agents.status} />}
-            <span className="tabular-nums">{agents.agents > 0 ? `${agents.agents} ${agents.agents === 1 ? "agent" : "agents"}` : statusInfo(agents.status).label}</span>
-          </span>
-        )}
-        {agents?.asking && <NeedsYouBadge label={agents.askingUser ? `Needs ${agents.askingUser}` : "Needs you"} />}
-        {task.offered_to_id && (
-          <span className="type-meta inline-flex h-5 shrink-0 items-center rounded-md border border-status-attention-border px-1.5 text-status-attention-text">
-            Offered to {offered ? firstName(offered) : "a teammate"}
-          </span>
-        )}
-        {tags.length > 0 && !agents?.asking && <span className="min-w-0 truncate text-xs text-muted-foreground">{tags.join(" · ")}</span>}
+    <div className="@container/card flex flex-col gap-3 px-2.5 py-3 @max-[70rem]/board:gap-2 @max-[70rem]/board:px-2">
+      {/* Reserve the action button's width on the first line only. */}
+      <p className={cn(
+        "type-title line-clamp-2 min-h-10 wrap-anywhere before:float-right before:h-5 before:w-5 before:content-[''] pointer-coarse:before:w-6",
+        "@max-[11rem]/card:line-clamp-3 @max-[11rem]/card:min-h-15",
+        task.status === "done" && "text-foreground-secondary",
+      )}>{task.title}</p>
+      <div id={metadataId} className="flex min-h-5 items-end gap-2 @max-[11rem]/card:gap-1">
+        <div className="type-meta flex min-w-0 flex-col gap-1 leading-5">
+          {agents && (
+            <span className={cn(
+              "flex flex-wrap items-center gap-x-1 @max-[10.5rem]/card:gap-x-0.5",
+              waiting ? "text-status-attention-text" : agents.status === "paused" ? "text-muted-foreground" : "text-brand",
+            )}>
+              <span className="inline-flex items-center gap-1 @max-[10.5rem]/card:gap-0.5">
+                <StatusDot status={agents.status} label={label} />
+                {label}
+              </span>
+              {count && <span className="whitespace-nowrap text-foreground-secondary" title={`${count} active`}>· <Digits>{count}</Digits></span>}
+            </span>
+          )}
+          {task.offered_to_id && (
+            <span className="flex items-center gap-1.5 text-status-attention-text" title={`Offered to ${offered?.name ?? "a teammate"}`}>
+              <Send className="size-3.5 shrink-0" strokeWidth={1.5} />
+              <span className="truncate">Offered to {me.id === task.offered_to_id ? "you" : offered ? firstName(offered) : "a teammate"}</span>
+            </span>
+          )}
+          {!agents && !task.offered_to_id && tags.length > 0 && (
+            <span className="truncate text-muted-foreground" title={task.required_expertise.join(", ")}>{tags.join(" · ")}</span>
+          )}
+        </div>
         <UserAvatar user={assignee} size={20} className="ml-auto" />
       </div>
     </div>
   );
 }
 
-// ---- menu: Open, Offer to…, Assign, Delete ----------------------------------------------
+// ---- menu: Open, Edit details, Offer to…, Assign, Delete ------------------------------
 
-function CardMenu({ task, users, open, onOpenChange }: { task: Task; users: Map<ID, User>; open: boolean; onOpenChange(open: boolean): void }) {
+function CardMenu({ task, users, agents, open, onOpenChange }: CardProps & { open: boolean; onOpenChange(open: boolean): void }) {
   const nav = useNavigate();
   const me = useMe();
   const applyTask = useApplyTask();
   const [offerOpen, setOfferOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const next = useRef<"offer" | "delete" | null>(null); // what to open once the menu has closed and released focus
+  const trigger = useRef<HTMLButtonElement>(null);
+  const next = useRef<"edit" | "offer" | "delete" | null>(null); // release menu focus before opening the next surface
 
   const assign = useMutation({
     mutationFn: (assignee_id: ID | null) => api.patchTask(task.id, { assignee_id }),
@@ -137,23 +169,31 @@ function CardMenu({ task, users, open, onOpenChange }: { task: Task; users: Map<
   const active = open || offerOpen;
 
   return (
-    // Menus render in a portal, but React events still bubble to the card: keep them from opening or dragging it.
-    <div
-      className="absolute top-2 right-2"
-      onClick={(e) => e.stopPropagation()}
-      onPointerDown={(e) => e.stopPropagation()}
-      onKeyDown={(e) => e.stopPropagation()}
-    >
+    <>
+      {!agents && !task.offered_to_id && !task.required_expertise.length && (
+        <Button
+          size="xs"
+          variant="ghost"
+          className="absolute bottom-2.5 left-1 text-muted-foreground pointer-coarse:bottom-1.5 pointer-coarse:h-8"
+          aria-label={`Add details to ${task.title}`}
+          title="Add a description, expertise or assignee"
+          onClick={() => setEditing(true)}
+        >
+          <PencilLine strokeWidth={1.5} />
+          {task.description ? "Edit details" : "Add details"}
+        </Button>
+      )}
       <Popover open={offerOpen} onOpenChange={setOfferOpen}>
         <DropdownMenu open={open} onOpenChange={onOpenChange}>
           <PopoverAnchor asChild>
             <DropdownMenuTrigger asChild>
               <Button
+                ref={trigger}
                 variant="ghost"
-                size="icon-xs"
+                size="icon-sm"
                 aria-label={`Actions for ${task.title}`}
                 className={cn(
-                  "bg-card text-muted-foreground opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100 hover:bg-accent [&_svg]:size-4!",
+                  "absolute top-1.5 right-1 text-muted-foreground opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100 pointer-coarse:size-8 pointer-coarse:opacity-100",
                   active && "bg-accent opacity-100",
                 )}
               >
@@ -169,13 +209,18 @@ function CardMenu({ task, users, open, onOpenChange }: { task: Task; users: Map<
               next.current = null;
               if (!then) return;
               e.preventDefault(); // focus goes to what opens next, not back to the trigger
-              if (then === "offer") setOfferOpen(true);
+              if (then === "edit") setEditing(true);
+              else if (then === "offer") setOfferOpen(true);
               else setConfirmDelete(true);
             }}
           >
             <DropdownMenuItem onSelect={() => nav(`/tasks/${task.id}`)}>
               <ArrowUpRight strokeWidth={1.5} />
               Open
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => (next.current = "edit")}>
+              <PencilLine strokeWidth={1.5} />
+              Edit details
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => (next.current = "offer")}>
               <Send strokeWidth={1.5} />
@@ -212,13 +257,19 @@ function CardMenu({ task, users, open, onOpenChange }: { task: Task; users: Map<
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <PopoverContent align="start" className="w-80 p-0">
+        <PopoverContent
+          align="start"
+          collisionPadding={12}
+          className="w-80 max-w-[calc(100vw-2rem)] p-0 [&_[data-slot=command-list]]:max-h-[min(18rem,var(--radix-popover-content-available-height)-2.5rem)]"
+          onCloseAutoFocus={(e) => { e.preventDefault(); trigger.current?.focus(); }}
+        >
           <OfferPicker task={task} users={users} onDone={() => setOfferOpen(false)} />
         </PopoverContent>
       </Popover>
 
+      {editing && <TaskDetails task={task} open onOpenChange={setEditing} restoreFocus={() => trigger.current?.focus()} />}
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-auto wrap-anywhere">
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this task?</AlertDialogTitle>
             <AlertDialogDescription>“{task.title}” leaves the board for everyone. This cannot be undone.</AlertDialogDescription>
@@ -231,7 +282,7 @@ function CardMenu({ task, users, open, onOpenChange }: { task: Task; users: Map<
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   );
 }
 
@@ -256,7 +307,10 @@ function OfferPicker({ task, users, onDone }: { task: Task; users: Map<ID, User>
       people={[...users.values()]}
       requiredExpertise={task.required_expertise}
       placeholder="Offer to…"
-      auto={{ label: "Auto-match", hint: "Best fit by expertise" }}
+      auto={{
+        label: "Auto-match",
+        hint: task.required_expertise.length ? "Skills, then workload" : "Fewest open tasks",
+      }}
       meId={me.id}
       disabled={offer.isPending}
       onPick={(userId) => offer.mutate(userId ?? undefined)}

@@ -11,31 +11,37 @@ export function NewTask({ projectId, status, onDone }: { projectId: ID; status: 
   const [title, setTitle] = useState("");
   const applyTask = useApplyTask();
   const form = useRef<HTMLFormElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const create = useMutation({
     mutationFn: (t: string) => api.createTask(projectId, { title: t, status }),
-    onSuccess: (t) => {
-      applyTask(t);
-      setTitle("");
+    onSuccess: (t) => applyTask(t),
+    onError: (_error, submitted) => {
+      setTitle((next) => next || submitted);
+      toast.error("Could not add the task.", { description: submitted });
     },
-    onError: () => toast.error("Could not add the task."),
   });
   const submit = () => {
     const t = title.trim();
-    if (t && !create.isPending) create.mutate(t);
+    if (!t || create.isPending) return;
+    input.current?.focus();
+    setTitle(""); // Clear on submission, not on acknowledgement: the next title may be under way.
+    create.mutate(t);
   };
 
-  // In a long column the end is below the fold.
+  // Wait for the new card to render above us, especially in a short window.
   useEffect(() => {
-    form.current?.scrollIntoView({ block: "nearest" });
-  }, []);
+    if (form.current?.contains(document.activeElement)) {
+      form.current.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [create.data]);
 
-  // Clicking anywhere else closes an empty composer.
+  // Closing on pointerdown can scroll the tapped card out from under the pointer before click.
   useEffect(() => {
-    const away = (e: PointerEvent) => {
+    const away = (e: MouseEvent) => {
       if (!form.current?.contains(e.target as Node) && !title.trim()) onDone();
     };
-    document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
+    document.addEventListener("click", away, true);
+    return () => document.removeEventListener("click", away, true);
   }, [title, onDone]);
 
   return (
@@ -48,11 +54,13 @@ export function NewTask({ projectId, status, onDone }: { projectId: ID; status: 
       }}
     >
       <textarea
+        ref={input}
         autoFocus
         rows={2}
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
           if (e.key === "Escape") onDone();
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
@@ -68,7 +76,7 @@ export function NewTask({ projectId, status, onDone }: { projectId: ID; status: 
           Cancel
         </Button>
         <Button size="sm" disabled={!title.trim() || create.isPending}>
-          Add task
+          {create.isPending ? "Adding…" : "Add task"}
         </Button>
       </div>
     </form>

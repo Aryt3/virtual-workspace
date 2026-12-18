@@ -194,7 +194,7 @@ export function makeFixtures() {
     goal,
     summary,
     status,
-    meta: {},
+    meta: { run_id: task_id === "t-checkout" ? "r-checkout" : "r-pricing" },
     created_at: at(++n),
     updated_at: at(n + 30),
   });
@@ -233,9 +233,30 @@ export function makeFixtures() {
       "Hit /prices at 500 rps.", "p95 41 ms after warm-up.", "t-pricing"),
   ];
 
+  const qa = nodes.find((node) => node.id === "n-vqa")!;
+  Object.assign(qa.meta, { decision_id: "d-blocked", asked_user_id: "u-mara" });
+  nodes.push({
+    ...node("n-pricing-first", null, "docker", "Lead", "lead engineer", "failed",
+      "Benchmark the peak pricing endpoint.", "The price cache was not available.", "t-pricing"),
+    owner_user_id: "u-tomasz", meta: { run_id: "r-pricing-first" }, created_at: at(-42), updated_at: at(-23),
+  });
+
   const runs: Run[] = [
     {
+      id: "r-pricing-first",
+      project_id: project.id,
+      task_id: "t-pricing",
+      user_id: "u-tomasz",
+      status: "failed",
+      error: "Load test failed: the price cache was not available.",
+      preview_url: null,
+      root_node_id: "n-pricing-first",
+      created_at: at(-42),
+      finished_at: at(-23),
+    },
+    {
       id: "r-checkout",
+      project_id: project.id,
       task_id: "t-checkout",
       user_id: "u-mara",
       status: "running",
@@ -245,6 +266,7 @@ export function makeFixtures() {
     },
     {
       id: "r-pricing",
+      project_id: project.id,
       task_id: "t-pricing",
       user_id: "u-tomasz",
       status: "running",
@@ -265,6 +287,7 @@ export function makeFixtures() {
       ["n-vqa", "question", "Client teal #2BB3A8 on white is 2.6:1. Ask Mara whether to switch the Pay button to navy."],
       ["n-stripe", "info", "Payment Element mounted; Apple Pay domain verified for preview host."],
     ].map(([node_id, kind, text], i) => ({ seq: i + 1, node_id, kind, text, at: at(i * 3) })),
+    "r-pricing-first": [{ seq: 1, node_id: "n-pricing-first", kind: "error", text: "Cache connection failed during warm-up.", at: at(-23) }],
     "r-pricing": [{ seq: 1, node_id: "n-p-lead", kind: "info", text: "Run started.", at: at(5) }],
   };
 

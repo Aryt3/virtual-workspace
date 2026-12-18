@@ -2,13 +2,13 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "@/api/client";
 import type { CalendarEvent } from "@/api/types";
-import { TimeSelect } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useMe } from "@/session";
 import { useEventCache } from "./data";
-import { addDays, atZone, parseHHMM, shortDayLabel, toHHMM, zoned } from "./zone";
+import { EventTimeFields } from "./EventPopover";
+import { addDays, atZone, zoned } from "./zone";
 
 /** The form behind "Edit" in an event's popover: title, start, end, notes. Enter saves. */
 export function EditEvent({ event, onDone }: { event: CalendarEvent; onDone(): void }) {
@@ -50,14 +50,7 @@ export function EditEvent({ event, onDone }: { event: CalendarEvent; onDone(): v
       }}
     >
       <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a title" aria-label="Title" autoFocus autoComplete="off" />
-      {oneDay && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="w-full text-13 text-foreground-secondary">{shortDayLabel(from.day)}</span>
-          <TimeSelect value={toHHMM(start)} onChange={(v) => setStart(parseHHMM(v))} aria-label="Starts" />
-          <span className="text-muted-foreground">–</span>
-          <TimeSelect value={toHHMM(end)} onChange={(v) => setEnd(parseHHMM(v) || 1440)} aria-label="Ends" />
-        </div>
-      )}
+      {oneDay && <EventTimeFields day={from.day} start={start} end={end} onStart={setStart} onEnd={setEnd} />}
       <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes, only for you and your PA" aria-label="Notes" rows={2} className="min-h-0 resize-none" />
       {(!valid || save.isError) && (
         <p role="alert" className="type-small text-destructive">

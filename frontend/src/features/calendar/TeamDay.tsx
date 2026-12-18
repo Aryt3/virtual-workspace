@@ -1,13 +1,15 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api } from "@/api/client";
 import { firstName, keys, useInbox, useUsers } from "@/api/hooks";
 import type { ID, Meeting, User } from "@/api/types";
 import { formatHours, UserAvatar, zoneLabel } from "@/components/app";
+import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { BusyBlock, CollectingChip, EventBlock, HoldBlock, MeetingBlock } from "./blocks";
 import { clipToDay, dayBounds, splitMine, useMyEvents } from "./data";
+import { meetingWindow } from "./scheduling";
 import { TimeGrid, type AllDayItem, type GridBlock, type GridColumn, type GridSelection } from "./TimeGrid";
 import { atZone, intersectSpans, mergeSpans, offsetLabel, subtractSpans, toHHMM, workingSpans, zoned, type Day, type Span } from "./zone";
 
@@ -25,6 +27,7 @@ interface Props {
   day: Day;
   now: number;
   meetings: Meeting[];
+  meetingsReady: boolean;
   /** The band being turned into a request, kept on the grid while the dialog is open. */
   requesting: MeetingDraft | null;
   onRequest(draft: MeetingDraft): void;
@@ -35,7 +38,7 @@ interface Props {
  * busy and nothing else, because that is all the API returns. Where everyone is free and at work the grid is
  * tinted, and dragging there starts a meeting request.
  */
-export function TeamDay({ me, day, now, meetings, requesting, onRequest }: Props) {
+export function TeamDay({ me, day, now, meetings, meetingsReady, requesting, onRequest }: Props) {
   const tz = me.timezone;
   const users = useUsers();
   const people = useMemo(() => {
@@ -51,12 +54,18 @@ export function TeamDay({ me, day, now, meetings, requesting, onRequest }: Props
     queryKey: keys.availability(otherIds, startIso, endIso),
     queryFn: () => api.availability(otherIds, startIso, endIso),
     enabled: otherIds.length > 0,
-    placeholderData: keepPreviousData,
+    staleTime: 0,
   });
   const events = useMyEvents(me, day, 1);
   const inbox = useInbox(me.id);
   const mine = useMemo(() => splitMine(events.data ?? [], meetings, inbox.data ?? []), [events.data, meetings, inbox.data]);
   const current = zoned(now, tz);
+  // A missing person, a failed request or a prior date must never be interpreted as an empty diary.
+  const complete = availability.data && Date.parse(availability.data.start) === from && Date.parse(availability.data.end) === to
+    && otherIds.every((id) => Array.isArray(availability.data.busy[id]));
+  const sources = [users, events, inbox, ...(otherIds.length ? [availability] : [])];
+  const failed = sources.some((q) => q.isError) || (availability.isSuccess && !complete);
+  const ready = meetingsReady && complete && sources.every((q) => q.isSuccess && !q.isFetching && !q.isPlaceholderData);
 
   // Busy time per person as instants: mine from my own calendar, everyone else's from the busy-only route.
   const busy = useMemo(() => {
@@ -67,10 +76,10 @@ export function TeamDay({ me, day, now, meetings, requesting, onRequest }: Props
       ...mine.holds.map((h): Span => [Date.parse(h.start), Date.parse(h.end)]),
     ];
     map.set(me.id, mergeSpans(own));
-    for (const u of others) map.set(u.id, mergeSpans((availability.data?.busy[u.id] ?? []).map((b): Span => [Date.parse(b.start), Date.parse(b.end)])));
+    if (complete) for (const u of others) map.set(u.id, mergeSpans(availability.data!.busy[u.id].map((b): Span => [Date.parse(b.start), Date.parse(b.end)])));
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mine, availability.data, otherIds.join(","), me.id]);
+  }, [mine, complete, availability.data, otherIds.join(","), me.id]);
 
   const minutes = (spans: Span[]) =>
     spans.map(([a, b]): [number, number] => [a <= from ? 0 : zoned(a, tz).minutes, b >= to ? 1440 : zoned(b, tz).minutes]).filter(([a, b]) => b > a);
@@ -97,7 +106,7 @@ export function TeamDay({ me, day, now, meetings, requesting, onRequest }: Props
         } else {
           for (const [a, b] of busy.get(person.id) ?? []) {
             const at = clipToDay(a, b, day, tz);
-            if (at) blocks.push({ key: `b:${a}`, ...at, past: b <= minute, content: <BusyBlock person={person} label={busyLabel(at.start, at.end, day === current.day ? current.minutes : null)} /> });
+            if (at) blocks.push({ key: `b:${a}`, ...at, past: b <= minute, content: <BusyBlock person={person} start={at.start} end={at.end} /> });
           }
         }
         return {
@@ -112,25 +121,15 @@ export function TeamDay({ me, day, now, meetings, requesting, onRequest }: Props
     [people, mine, busy, day, tz, from, to, current.day, me.id, minute],
   );
 
-  // Everyone at work and nobody busy, from now on, in quarter hours.
-  const freeBands = useMemo(() => {
-    if (people.length < 2 || (others.length > 0 && !availability.data)) return [];
+  // Advertise only windows that still fit at least one real scheduler start.
+  const bands = useMemo(() => {
+    if (people.length < 2 || !ready) return [];
     let free: Span[] = [[Math.max(from, Math.ceil(now / QUARTER) * QUARTER), to]];
     for (const person of people) free = intersectSpans(free, subtractSpans(workingSpans(person, from, to), busy.get(person.id) ?? []));
-    return free.filter(([a, b]) => b - a >= QUARTER);
+    return minutes(free.filter(([a, b]) => meetingWindow(a, b, now).durations.length > 0))
+      .map(([start, end]) => ({ start, end }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [people, busy, from, to, Math.ceil(now / QUARTER), availability.data]);
-  const bands = useMemo(
-    () => {
-      const list = minutes(freeBands).map(([start, end]) => ({ start, end, label: undefined as string | undefined }));
-      // Say what the tint means once, on the first band with room for a line of text.
-      const roomy = list.find((b) => b.end - b.start >= 30);
-      if (roomy) roomy.label = "Everyone is free · drag to request a meeting";
-      return list;
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [freeBands],
-  );
+  }, [people, ready, busy, from, to, now, tz]);
 
   // Meetings still looking for a slot that could land on this day sit above my own column.
   const allDay = useMemo<AllDayItem[]>(
@@ -142,45 +141,53 @@ export function TeamDay({ me, day, now, meetings, requesting, onRequest }: Props
   );
 
   const [selection, setSelection] = useState<GridSelection | null>(null);
-  const request = (start: number, end: number) => {
+  const request = ({ start, end }: GridSelection) => {
+    if (!ready || !bands.some((b) => start >= b.start && end <= b.end && start < end)) return;
     setSelection({ column: me.id, start, end });
     onRequest({ start: atZone(day, start, tz).getTime(), end: atZone(day, end, tz).getTime(), participantIds: people.map((u) => u.id) });
   };
 
   return (
-    <TimeGrid
-      columns={columns}
-      allDay={allDay}
-      bands={bands}
-      nowMinutes={day === current.day ? current.minutes : null}
-      select="band"
-      draft={requesting ? selection : null}
-      onSelect={(s, how) => {
-        if (how === "drag") return request(s.start, s.end);
-        // A click inside a free band takes the whole band.
-        const band = bands.find((b) => s.start + 15 >= b.start && s.start < b.end);
-        if (band) request(band.start, band.end);
-      }}
-      renderDraft={(s) => (
-        <div data-block="draft" className="flex h-full w-full items-start justify-center rounded-md border border-brand bg-brand/15 text-xs">
-          <span className="mt-0.5 rounded-sm bg-brand px-1.5 font-mono font-medium text-brand-foreground">
-            {toHHMM(s.start)}–{toHHMM(s.end)}
-          </span>
-        </div>
+    <>
+      {failed ? (
+        <p role="alert" className="type-small flex items-center gap-2 border-t px-4 py-1 text-destructive">
+          Couldn’t verify everyone’s availability.
+          <Button variant="link" size="sm" onClick={() => sources.forEach((q) => q.refetch())}>Retry</Button>
+        </p>
+      ) : !bands.length && (
+        <p role="status" className="type-small border-t bg-subtle px-4 py-1.5 text-foreground-secondary">
+          {users.isSuccess && !others.length ? "No teammates to compare yet." : !ready ? "Checking availability…" : "No shared working time left on this day."}
+        </p>
       )}
-      minColumnWidth={168}
-      corner={<span className="font-mono text-xs text-muted-foreground">{offsetLabel(tz, from + 12 * 3_600_000)}</span>}
-    />
+      <TimeGrid
+        columns={columns}
+        allDay={allDay}
+        bands={bands}
+        nowMinutes={day === current.day ? current.minutes : null}
+        select="band"
+        draft={requesting ? selection : null}
+        onSelect={request}
+        renderDraft={(s) => (
+          <div data-block="draft" className="flex h-full w-full items-start justify-center rounded-md border border-brand bg-brand/15 text-xs">
+            <span className="mt-0.5 rounded-sm bg-brand px-1.5 font-mono font-medium text-brand-foreground">
+              {toHHMM(s.start)}–{toHHMM(s.end)}
+            </span>
+          </div>
+        )}
+        minColumnWidth={168}
+        corner={<span className="font-mono text-xs text-muted-foreground">{offsetLabel(tz, from + 12 * 3_600_000)}</span>}
+      />
+    </>
   );
 }
 
 function PersonHeader({ person, isMe }: { person: User; isMe: boolean }) {
   return (
-    <div className="flex items-center gap-2 px-2 py-2">
-      <UserAvatar user={person} size={28} />
-      <div className="min-w-0">
+    <div className="@container/person px-2.5 py-2">
+      <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-0.5">
+        <UserAvatar user={person} size={24} className="@3xs/person:row-span-2" />
         <div className="flex items-center gap-1.5">
-          <span className="truncate text-13 font-medium">{isMe ? "You" : person.name}</span>
+          <span className="type-title truncate" title={person.name}>{isMe ? "You" : person.name}</span>
           {!isMe && (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -188,22 +195,14 @@ function PersonHeader({ person, isMe }: { person: User; isMe: boolean }) {
                   <Lock className="size-3" strokeWidth={1.75} aria-hidden />
                 </span>
               </TooltipTrigger>
-              <TooltipContent>Only {firstName(person)}’s PA can see the details</TooltipContent>
+              <TooltipContent>You can see when {firstName(person)} is busy, not their event details.</TooltipContent>
             </Tooltip>
           )}
         </div>
-        <div className="truncate text-xs text-muted-foreground">
+        <div className="col-span-2 truncate text-xs text-muted-foreground @3xs/person:col-span-1" title={`${formatHours(person.work_start, person.work_end)} · ${person.timezone}`}>
           <span className="font-mono tabular-nums">{formatHours(person.work_start, person.work_end)}</span> {zoneLabel(person.timezone)}
         </div>
       </div>
     </div>
   );
-}
-
-/** Where "Busy" goes in a block: at the top, unless the now-line is crossing the top, then at the bottom, or nowhere if the block is too short for either. */
-function busyLabel(start: number, end: number, now: number | null): "top" | "bottom" | false {
-  if (end - start <= 20) return false;
-  const crossed = now != null && now >= start - 4 && now <= start + 26;
-  if (!crossed) return "top";
-  return end - now! > 30 ? "bottom" : false;
 }

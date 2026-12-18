@@ -2,32 +2,32 @@ import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useDroppable,
   useSensor,
   useSensors,
   type DragEndEvent,
-  type DragMoveEvent,
-  type DragStartEvent,
+  type Over,
 } from "@dnd-kit/core";
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Sparkles, SquareKanban } from "lucide-react";
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Circle, CircleCheck, CircleDashed, CircleDot, CircleEllipsis, Plus, Sparkles, SquareKanban } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/api/client";
-import { activeAgents, firstName, keys, sortByPosition, useActiveRuns, useApplyTask, useUserMap } from "@/api/hooks";
-import { TASK_STATUSES, type ID, type Run, type Task, type TaskStatus, type User } from "@/api/types";
-import { EmptyState, PageActions, PageHeader } from "@/components/app";
+import { activeAgents, agentsInRuns, keys, sortByPosition, useActiveRuns, useApplyTask, useInbox, useUserMap } from "@/api/hooks";
+import { TASK_STATUSES, type ID, type Task, type TaskStatus, type User } from "@/api/types";
+import { Digits, EmptyState, PageActions, PageHeader } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { applyNode } from "@/live/applyNode";
-import { useLive } from "@/live/useLive";
+import { hasQuestion, needsViewer } from "@/lib/run-status";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/session";
 import { NewTask } from "./NewTask";
 import { PlanDialog } from "./PlanDialog";
-import { TaskCard, TaskCardBody, type TaskAgents } from "./TaskCard";
+import { cardSurface, TaskCard, TaskCardBody, type TaskAgents } from "./TaskCard";
+import { insertionSlots, keyboardSlot, targetFor, type DropTarget } from "./drag";
 
 const COLUMN_LABEL: Record<TaskStatus, string> = {
   backlog: "Backlog",
@@ -37,89 +37,87 @@ const COLUMN_LABEL: Record<TaskStatus, string> = {
   done: "Done",
 };
 
-interface DropTarget {
-  status: TaskStatus;
-  beforeId: ID | null; // insert before this card; null = end of column
-}
+const COLUMN_ICON = { backlog: CircleDashed, todo: Circle, in_progress: CircleDot, review: CircleEllipsis, done: CircleCheck };
+
+const TRACK = "flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 pb-4 sm:px-6 sm:pb-6";
+// Fit all five as soon as the board itself is wide enough, including 1280px with the sidebar open.
+const LANE = "flex min-w-[min(76vw,18rem)] flex-1 flex-col rounded-xl @min-[30rem]/board:min-w-[min(42cqw,16rem)] @min-[48rem]/board:min-w-[max(13rem,22cqw)] @min-[64rem]/board:min-w-0";
 
 export function Board({ projectId }: { projectId: ID }) {
   const qc = useQueryClient();
   const applyTask = useApplyTask();
   const users = useUserMap();
   const tasks = useQuery({ queryKey: keys.tasks(projectId), queryFn: () => api.tasks(projectId) });
-  const pending = useRef(new Set<ID>()); // tasks with a PATCH in flight: their echoes must not undo the optimistic move
+  const mutationKey = keys.moveTask(projectId);
+  const pending = useMutationState({
+    filters: { mutationKey, status: "pending" },
+    select: (mutation) => (mutation.state.variables as { id: ID }).id,
+  });
   const [activeId, setActiveId] = useState<ID | null>(null);
+  const [keyboard, setKeyboard] = useState(false);
   const [target, setTarget] = useState<DropTarget | null>(null);
   const [planOpen, setPlanOpen] = useState(false);
   const [startAdding, setStartAdding] = useState(false); // "Add a task" on the empty board opens the Backlog composer
 
-  // The shell subscribes to `global`, so every event arrives here: filter on the data, not the topic.
-  useLive([`project:${projectId}`], (e) => {
-    if (e.type === "task.created" || e.type === "task.updated") {
-      if (e.data.project_id !== projectId || pending.current.has(e.data.id)) return;
-      const cur = qc.getQueryData<Task[]>(keys.tasks(projectId))?.find((t) => t.id === e.data.id);
-      if (cur && cur.updated_at > e.data.updated_at) return; // stale echo
-      applyTask(e.data);
-    }
-    if (e.type === "task.deleted" && e.data.project_id === projectId) applyTask(e.data, true);
-    if (e.type === "agent_node.upserted") applyNode(qc, e.data);
-  });
-
+  // useShellLive guards the optimistic move with this same mutation key, even after navigation.
   const list = tasks.data ?? [];
-  const agents = useTaskAgents(list, users);
+  const { agents, runSummary } = useTaskAgents(list);
 
   const move = useMutation({
+    mutationKey,
     mutationFn: ({ id, status, position }: { id: ID; status: TaskStatus; position: number }) =>
       api.patchTask(id, { status, position }),
     onMutate: ({ id, status, position }) => {
-      pending.current.add(id);
-      const prev = qc.getQueryData<Task[]>(keys.tasks(projectId));
+      const prev = qc.getQueryData<Task[]>(keys.tasks(projectId))?.find((t) => t.id === id);
       qc.setQueryData<Task[]>(keys.tasks(projectId), (l = []) =>
         l.map((t) => (t.id === id ? { ...t, status, position } : t)),
       );
       return prev;
     },
-    onSuccess: (task) => applyTask(task),
-    onError: (_e, _v, prev) => {
-      qc.setQueryData(keys.tasks(projectId), prev);
+    onSuccess: (task) => {
+      if (qc.getQueryData<Task[]>(keys.tasks(projectId))?.some((t) => t.id === task.id)) applyTask(task);
+    },
+    onError: (_e, { id }, prev) => {
+      // Do not undo updates to other cards or resurrect a task that was deleted in the meantime.
+      if (prev) qc.setQueryData<Task[]>(keys.tasks(projectId), (l) => l?.map((t) => t.id === id ? prev : t));
       toast.error("Could not move the task. It is back where it was.");
     },
-    onSettled: (_d, _e, v) => pending.current.delete(v.id),
   });
-
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor));
 
   const columns = new Map<TaskStatus, Task[]>(TASK_STATUSES.map((s) => [s, []]));
   for (const t of list) columns.get(t.status)?.push(t);
   for (const col of columns.values()) col.sort(sortByPosition);
 
-  const computeTarget = (e: DragMoveEvent | DragEndEvent): DropTarget | null => {
-    const over = e.over;
-    if (!over) return null;
-    const id = String(over.id);
-    if (id.startsWith("col:")) return { status: id.slice(4) as TaskStatus, beforeId: null };
-    const overTask = list.find((t) => `card:${t.id}` === id);
-    if (!overTask) return null;
-    if (overTask.id === e.active.id) {
-      const full = columns.get(overTask.status) ?? [];
-      return { status: overTask.status, beforeId: full[full.findIndex((t) => t.id === overTask.id) + 1]?.id ?? null };
-    }
-    const col = (columns.get(overTask.status) ?? []).filter((t) => t.id !== e.active.id);
-    const r = e.active.rect.current.translated;
-    const below = r ? r.top + r.height / 2 > over.rect.top + over.rect.height / 2 : false;
-    const idx = col.findIndex((t) => t.id === overTask.id);
-    const beforeId = below ? (col[idx + 1]?.id ?? null) : overTask.id;
-    return { status: overTask.status, beforeId };
+  // Preserve native touch scrolling unless a stationary finger deliberately picks up a card.
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 400, tolerance: 8 } }),
+    useSensor(KeyboardSensor, {
+      keyboardCodes: { start: ["Space"], cancel: ["Escape", "Tab"], end: ["Space", "Enter"] },
+      coordinateGetter: (event, { active }) => {
+        if (!event.code.startsWith("Arrow")) return;
+        event.preventDefault();
+        setTarget((t) => t && keyboardSlot(columns, String(active), t, event.code));
+      },
+    }),
+  );
+  const describe = (over: Over | null) => {
+    const t = targetFor(over, list);
+    if (!t) return "Outside the board";
+    const before = list.find((task) => task.id === t.beforeId);
+    return `${COLUMN_LABEL[t.status]}, ${before ? `before ${before.title}` : "at the end"}`;
   };
 
   const onDragEnd = (e: DragEndEvent) => {
-    const t = computeTarget(e);
+    // Keyboard users can confirm the visible slot before dnd-kit measures the next collision.
+    const t = e.activatorEvent instanceof KeyboardEvent ? target : targetFor(e.over, list);
     setActiveId(null);
     setTarget(null);
     const task = list.find((x) => x.id === e.active.id);
-    if (!t || !task) return;
+    if (!t || !task || pending.includes(task.id)) return;
     const col = (columns.get(t.status) ?? []).filter((x) => x.id !== task.id);
     const idx = t.beforeId ? col.findIndex((x) => x.id === t.beforeId) : col.length;
+    if (idx < 0) return; // the destination card moved or disappeared during the drag
     const prev = col[idx - 1];
     const next = col[idx];
     if (task.status === t.status && (prev?.id ?? null) === findPrevId(columns.get(t.status)!, task.id)) return; // no-op
@@ -153,23 +151,35 @@ export function Board({ projectId }: { projectId: ID }) {
 
   const active = list.find((t) => t.id === activeId);
   const offers = list.filter((t) => t.offered_to_id).length;
-  const running = [...agents.values()].reduce((sum, a) => sum + a.agents, 0);
-  const runCount = agents.size;
   const summary = [
     `${list.length} ${list.length === 1 ? "task" : "tasks"}`,
     offers > 0 ? `${offers} offered` : null,
-    running > 0 ? `${running} ${running === 1 ? "agent" : "agents"} in ${runCount} ${runCount === 1 ? "run" : "runs"}` : null,
-  ].filter(Boolean);
+    runSummary,
+  ].filter(Boolean).join(" · ");
+  const destination = target && columns.get(target.status)!.filter((task) => task.id !== activeId);
+  const position = destination && (target?.beforeId ? destination.findIndex((t) => t.id === target.beforeId) : destination.length);
+  const placement = target && position != null ? `${COLUMN_LABEL[target.status]} · Position ${position + 1}` : "Outside the board";
 
   return (
-    <div className="flex h-full min-w-0 flex-col">
+    <div className="@container/board flex h-full min-w-0 flex-col">
       <PageActions>
-        <Button onClick={() => setPlanOpen(true)}>
+        <Button aria-label="Plan from brief" onClick={() => setPlanOpen(true)}>
           <Sparkles strokeWidth={1.5} />
-          Plan from brief
+          <span className="max-[360px]:hidden">Plan from brief</span>
         </Button>
       </PageActions>
-      <PageHeader title="Board" description={<span className="tabular-nums">{summary.join(" · ")}</span>} className="shrink-0 px-6 pt-6 pb-4" />
+      <PageHeader
+        title={active ? active.title : "Board"}
+        description={
+          active ? (
+            <span className="text-brand">
+              <Digits>{placement}</Digits>
+              {keyboard && <span className="text-muted-foreground"> · Enter to drop · Esc to cancel</span>}
+            </span>
+          ) : <Digits>{summary}</Digits>
+        }
+        className="shrink-0 px-4 pt-4 pb-4 sm:px-6 sm:pt-6"
+      />
       {list.length === 0 && !startAdding ? (
         <EmptyState
           icon={SquareKanban}
@@ -188,34 +198,59 @@ export function Board({ projectId }: { projectId: ID }) {
       ) : (
         <DndContext
           sensors={sensors}
-          onDragStart={(e: DragStartEvent) => setActiveId(String(e.active.id))}
-          onDragMove={(e) => setTarget(computeTarget(e))}
+          collisionDetection={insertionSlots(columns, keyboard ? target : null)}
+          accessibility={{
+            screenReaderInstructions: { draggable: "Enter opens the task. Space picks it up. Use arrows to move, Space to drop or Escape to cancel." },
+            announcements: {
+              onDragStart: ({ active }) => `Picked up ${list.find((t) => t.id === active.id)?.title}.`,
+              onDragOver: ({ over }) => describe(over),
+              onDragEnd: ({ over }) => over ? `Dropped in ${describe(over)}.` : "Move cancelled.",
+              onDragCancel: () => "Move cancelled.",
+            },
+          }}
+          onDragStart={(e) => {
+            const id = String(e.active.id);
+            const byKey = e.activatorEvent instanceof KeyboardEvent;
+            setKeyboard(byKey);
+            setActiveId(id);
+            const task = list.find((t) => t.id === id);
+            if (byKey && task) {
+              const lane = columns.get(task.status)!;
+              setTarget({ status: task.status, beforeId: lane[lane.indexOf(task) + 1]?.id ?? null });
+            }
+          }}
+          onDragOver={(e) => {
+            if (!(e.activatorEvent instanceof KeyboardEvent)) setTarget(targetFor(e.over, list));
+          }}
           onDragEnd={onDragEnd}
-          onDragCancel={() => {
+          onDragCancel={({ activatorEvent }) => {
             setActiveId(null);
             setTarget(null);
+            if (activatorEvent instanceof KeyboardEvent && activatorEvent.target instanceof HTMLElement) {
+              activatorEvent.target.scrollIntoView({ block: "nearest", inline: "nearest" });
+            }
           }}
         >
-          <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto px-6">
+          <div className={TRACK}>
             {TASK_STATUSES.map((s) => (
               <Column
                 key={s}
                 status={s}
                 tasks={columns.get(s)!}
                 target={target?.status === s ? target : null}
+                keyboard={keyboard}
                 activeId={activeId}
                 users={users}
                 agents={agents}
                 projectId={projectId}
-              startAdding={startAdding && s === "backlog"}
+                pending={pending}
+                startAdding={startAdding && s === "backlog"}
               />
             ))}
-            {/* A flex scroller drops its end padding; this keeps the 24px gutter after the last column. */}
-            <div className="w-2 shrink-0" aria-hidden />
           </div>
-          <DragOverlay dropAnimation={{ duration: 150, easing: "ease-out" }}>
+          <DragOverlay dropAnimation={keyboard || window.matchMedia("(prefers-reduced-motion: reduce)").matches ? null : { duration: 150, easing: "ease-out" }}>
             {active ? (
-              <div className="rotate-1 cursor-grabbing rounded-lg border border-border-strong bg-card shadow-lift">
+              <div aria-hidden className={cn("pointer-events-none scale-95 cursor-grabbing rounded-lg border shadow-lift motion-safe:rotate-1", cardSurface(agents.get(active.id)), keyboard && "invisible")}>
                 <TaskCardBody task={active} users={users} agents={agents.get(active.id)} />
               </div>
             ) : null}
@@ -232,61 +267,74 @@ function findPrevId(col: Task[], id: ID): ID | null {
   return i > 0 ? col[i - 1].id : null;
 }
 
-/**
- * What the agents are doing per task, for the card's metadata row: one entry per task with a live run.
- * The trees stay current through `agent_node.upserted` (applyNode), the runs through the shell.
- */
-function useTaskAgents(tasks: Task[], users: Map<ID, User>): Map<ID, TaskAgents> {
-  const me = useMe();
+/** Run summaries include waiting children. Only the viewer's pending inbox can say "Needs you". */
+function useTaskAgents(tasks: Task[]) {
+  const inbox = useInbox(useMe().id);
   const runs = useActiveRuns();
   const ids = new Set(tasks.map((t) => t.id));
   const live = (runs.data ?? []).filter((r) => ids.has(r.task_id));
-  const byTask = new Map<ID, Run>(live.map((r) => [r.task_id, r]));
-  const taskIds = [...byTask.keys()];
-  const trees = useQueries({
-    queries: taskIds.map((id) => ({ queryKey: keys.tree(id), queryFn: () => api.tree(id), retry: false })),
-  });
-  const out = new Map<ID, TaskAgents>();
-  taskIds.forEach((id, i) => {
-    const run = byTask.get(id)!;
-    const nodes = trees[i]?.data?.nodes ?? [];
-    const asking = run.status === "waiting" || nodes.some((n) => n.status === "waiting" && n.meta?.activity !== "Paused" && run.status !== "paused");
-    // The question goes to whoever started the run.
-    out.set(id, { status: run.status, agents: activeAgents(run), asking, askingUser: run.user_id === me.id ? undefined : firstName(users.get(run.user_id)) });
-  });
-  return out;
+  const agents = new Map<ID, TaskAgents>();
+  for (const run of live) {
+    const mine = needsViewer(run, inbox.data ?? []);
+    agents.set(run.task_id, {
+      status: mine || hasQuestion(run) ? "waiting" : run.status,
+      agents: activeAgents(run),
+      needsViewer: mine,
+    });
+  }
+  return { agents, runSummary: agentsInRuns(live) };
 }
 
 function Column(props: {
   status: TaskStatus;
   tasks: Task[];
   target: DropTarget | null;
+  keyboard: boolean;
   activeId: ID | null;
   users: Map<ID, User>;
   agents: Map<ID, TaskAgents>;
   projectId: ID;
+  pending: ID[];
   startAdding: boolean;
 }) {
   const { status, tasks, target, activeId, users, agents, projectId } = props;
   const { setNodeRef } = useDroppable({ id: `col:${status}` });
   const [adding, setAdding] = useState(props.startAdding);
+  const body = useRef<HTMLDivElement>(null);
   const showEndLine = !!target && target.beforeId === null;
   const label = COLUMN_LABEL[status];
+  const Icon = COLUMN_ICON[status];
+  const add = () => {
+    if (adding) body.current?.querySelector("textarea")?.focus();
+    else setAdding(true);
+  };
   return (
-    <section className="group/column flex min-w-52 flex-[1_1_0] flex-col" aria-label={label}>
-      <header className="flex h-8 shrink-0 items-center gap-2 pr-0.5 pl-1">
-        <h2 className="text-13 font-medium">{label}</h2>
-        <span className="text-13 text-muted-foreground tabular-nums">{tasks.length}</span>
+    <section
+      ref={setNodeRef}
+      className={cn(LANE, "transition-colors", target && "bg-brand-subtle ring-1 ring-brand/50 ring-inset")}
+      aria-label={label}
+    >
+      <header className={cn("flex h-10 shrink-0 items-center gap-2 rounded-t-xl pr-2 pl-3", !target && "bg-muted/70")}>
+        <Icon
+          strokeWidth={1.75}
+          className={cn(
+            "size-4 text-muted-foreground",
+            status === "in_progress" && "text-brand",
+            status === "done" && "text-status-done",
+          )}
+        />
+        <h2 className="type-title">{label}</h2>
+        <span className="type-meta min-w-5 rounded-md bg-border/80 px-1 text-center font-mono leading-5 text-foreground-secondary">{tasks.length}</span>
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
               variant="ghost"
-              size="icon-xs"
+              size="icon-sm"
               aria-label={`Add a task to ${label}`}
-              onClick={() => setAdding(true)}
+              onClick={add}
               className={cn(
-                "ml-auto text-muted-foreground opacity-0 transition-opacity group-hover/column:opacity-100 focus-visible:opacity-100 [&_svg]:size-4!",
-                adding && "opacity-100",
+                "ml-auto text-muted-foreground hover:bg-border pointer-coarse:size-8",
+                adding && "bg-border text-foreground",
               )}
             >
               <Plus strokeWidth={1.5} />
@@ -295,49 +343,62 @@ function Column(props: {
           <TooltipContent>Add a task</TooltipContent>
         </Tooltip>
       </header>
-      {/* The whole column below the header is the drop zone, so a card can be dropped into empty space. */}
-      <div ref={setNodeRef} className="-mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1 pt-1 pb-6">
+      {/* Keep the neutral tray snug around the cards. Empty space below remains a drop target. */}
+      <div ref={body} className={cn("flex min-h-0 flex-col gap-2 overflow-y-auto rounded-b-xl p-1.5", !target && "bg-muted/70")}>
         {tasks.map((t) => (
-          <div key={t.id} className="relative">
-            {target?.beforeId === t.id && <DropLine className="-top-[5px]" />}
-            <TaskCard task={t} users={users} agents={agents.get(t.id)} ghost={t.id === activeId} />
+          <div key={t.id} className="relative shrink-0">
+            {target?.beforeId === t.id && <DropLine keyboard={props.keyboard} className="-top-[5px]" />}
+            <TaskCard task={t} users={users} agents={agents.get(t.id)} ghost={t.id === activeId} moving={props.pending.includes(t.id)} />
           </div>
         ))}
         {showEndLine && (
           <div className="relative h-0">
-            <DropLine className={tasks.length ? "-top-[5px]" : "top-0"} />
+            <DropLine keyboard={props.keyboard} className={tasks.length ? "-top-[5px]" : "top-0"} />
           </div>
         )}
         {/* New tasks land at the end of the column, so the composer sits there too. */}
         {adding && <NewTask projectId={projectId} status={status} onDone={() => setAdding(false)} />}
-        {tasks.length === 0 && !adding && !showEndLine && <p className="px-1 py-1 text-13 text-placeholder">No tasks</p>}
+        {tasks.length === 0 && !adding && (
+          <Button variant="ghost" className="type-small h-16 text-muted-foreground hover:bg-border/60" onClick={add}>
+            {activeId ? "Drop a task here" : <><Plus strokeWidth={1.5} />Add a task</>}
+          </Button>
+        )}
       </div>
     </section>
   );
 }
 
 /** Where the dragged card will land: a 2px accent line in the gap between cards. */
-function DropLine({ className }: { className?: string }) {
-  return <div aria-hidden className={cn("pointer-events-none absolute inset-x-0 h-0.5 rounded-full bg-brand", className)} />;
+function DropLine({ keyboard, className }: { keyboard: boolean; className: string }) {
+  const line = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (keyboard) line.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [keyboard]);
+  return (
+    <div ref={line} aria-hidden className={cn("pointer-events-none absolute -inset-x-0.5 flex h-0.5 scroll-mx-3 scroll-my-2 items-center justify-between rounded-full bg-brand", className)}>
+      <span className="size-1.5 rounded-full bg-brand" />
+      <span className="size-1.5 rounded-full bg-brand" />
+    </div>
+  );
 }
 
 const SKELETON_ROWS = [3, 2, 3, 1, 2];
 
 export function BoardSkeleton() {
   return (
-    <div className="flex h-full flex-col" aria-busy aria-label="Loading the board">
-      <div className="px-6 pt-6 pb-4">
+    <div className="@container/board flex h-full flex-col" aria-busy aria-label="Loading the board">
+      <div className="px-4 pt-4 pb-4 sm:px-6 sm:pt-6">
         <Skeleton className="h-7 w-24" />
         <Skeleton className="mt-1.5 h-4 w-40" />
       </div>
-      <div className="flex min-h-0 flex-1 gap-4 overflow-hidden px-6">
+      <div className={TRACK}>
         {SKELETON_ROWS.map((rows, i) => (
-          <div key={i} className="flex min-w-52 flex-[1_1_0] flex-col gap-2">
-            <div className="flex h-8 items-center pl-1">
+          <div key={i} className={cn(LANE, "h-fit max-h-full gap-2 overflow-hidden bg-muted/70 px-1.5 pb-1.5")}>
+            <div className="flex h-9 shrink-0 items-center pl-1">
               <Skeleton className="h-4 w-20" />
             </div>
             {Array.from({ length: rows }, (_, j) => (
-              <Skeleton key={j} className="h-[76px] w-full rounded-lg" />
+              <Skeleton key={j} className="h-24 w-full shrink-0 rounded-lg bg-card" />
             ))}
           </div>
         ))}

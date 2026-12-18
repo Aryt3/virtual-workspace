@@ -11,61 +11,55 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** What was handed over, said calmly: where the free time is, not how many pieces it came in. */
 const freeTime = (shared: number, days: string[]) => (shared === 0 ? "No free time" : days.length === 1 ? `Free time on ${days[0]}` : days.length > 1 ? `Free time on ${days.length} days` : "Free time");
 
-/**
- * The product's central idea, made visible: the manager cannot see a calendar, and each PA hands over free
- * time and nothing else. One card for the manager, one per PA.
- */
+/** Reading transcripts and rooms is workspace-wide. Posting in a room is limited to members. */
 export function WhoKnowsWhat({ meeting, people, room = false, known, askedMe }: { meeting?: Meeting; people: User[]; room?: boolean; known?: PaFacts[]; askedMe?: string }) {
   const facts: PaFacts[] = meeting ? paFacts(meeting, people) : (known ?? people.map((user) => ({ user, shared: null, days: [], standIn: null, answer: null })));
   const total = facts.reduce((n, f) => n + (f.shared ?? 0), 0);
   const days = [...new Set(facts.flatMap((f) => f.days))];
   const answered = facts.filter((f) => f.shared !== null).length;
   return (
-    <div className="grid content-start gap-3">
-      <div>
-        <h2 className="type-title">Who knows what</h2>
-        <p className="mt-0.5 text-13 text-muted-foreground">
-          {room ? "Everyone here reads the room. Only free time leaves a calendar." : "Each PA answers the manager privately. Only free time leaves a calendar."}
+    <div className="grid grid-cols-1 content-start gap-3 wrap-anywhere">
+      <div className="space-y-2">
+        <h2 className="type-section">Who knows what</h2>
+        <p className="type-small text-foreground-secondary">
+          {room
+            ? "Anyone signed in to the workspace can read room messages, including individual free times and preferences. Only members can post."
+            : "Each PA replies to the manager. Anyone signed in to the workspace can read the transcript, including each person’s free times."}
+        </p>
+        <p className="type-small flex items-start gap-2 text-foreground-secondary">
+          <Lock className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.5} aria-hidden />
+          Availability excludes calendar event titles, attendees and locations.
         </p>
       </div>
 
       <Card>
         <div className="flex items-center gap-2.5">
           <ManagerMark size={24} />
-          {/* The point of the card is what the manager cannot do, so that is its headline. */}
           <div className="min-w-0 flex-1">
-            <p className="text-13 font-medium">No calendar access</p>
-            <p className="text-xs text-muted-foreground">Manager · {meeting ? "for this meeting only" : "keeps the room moving"}</p>
+            <p className="type-title">Manager</p>
+            <p className="text-xs text-muted-foreground">No calendar access</p>
           </div>
           <CalendarOff className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden />
         </div>
         <Facts>
           <Fact label="Knows">
-            {answered > 0 ? `${freeTime(total, days)} from ${plural(answered, "PA")}${room && !meeting ? ", and what is said here" : ""}` : room ? "What is said in the room" : <span className="text-muted-foreground">Nothing yet</span>}
+            {answered > 0 ? `${freeTime(total, days)} from ${plural(answered, "PA")}${room ? " and room messages" : ""}` : room ? "Room messages" : <span className="text-muted-foreground">Awaiting availability</span>}
           </Fact>
         </Facts>
       </Card>
 
       {facts.map((f) => (
-        <Card
-          key={f.user.id}
-          footer={
-            <p className="bg-hatch border-t px-3 py-1.5 text-xs text-foreground-secondary">
-              <span className="text-muted-foreground">Kept private:</span> event names, people, places
-            </p>
-          }
-        >
+        <Card key={f.user.id}>
           <div className="flex items-center gap-2.5">
             <UserAvatar user={f.user} size={24} pa />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-13 font-medium">{firstName(f.user)}’s PA</p>
+              <p className="type-title">{f.user.name}’s PA</p>
               <p className="truncate text-xs text-muted-foreground">{PA_KIND[f.user.pa_kind] ?? f.user.pa_kind}</p>
             </div>
-            <Lock className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-label="Private calendar" />
           </div>
           <Facts>
             <Fact label="Shared">
-              {f.shared === null ? <span className="text-muted-foreground">{meeting ? "Nothing yet" : "Free time, when asked"}</span> : freeTime(f.shared, f.days)}
+              {f.shared === null ? <span className="text-muted-foreground">No availability recorded</span> : freeTime(f.shared, f.days)}
             </Fact>
             {f.answer && (
               <Fact label="Answer">
@@ -113,13 +107,8 @@ function Answer({ answer }: { answer: PaFacts["answer"] }) {
   return null;
 }
 
-function Card({ children, footer }: { children: ReactNode; footer?: ReactNode }) {
-  return (
-    <section className="overflow-hidden rounded-lg border bg-background">
-      <div className="p-3">{children}</div>
-      {footer}
-    </section>
-  );
+function Card({ children }: { children: ReactNode }) {
+  return <section className="rounded-lg border bg-background p-3">{children}</section>;
 }
 function Facts({ children }: { children: ReactNode }) {
   return <dl className="mt-2.5 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-13">{children}</dl>;
