@@ -8,6 +8,7 @@ import { BoardPage } from "@/features/board";
 import { CalendarPage } from "@/features/calendar";
 import { KitPage } from "@/features/dev";
 import { HomePage } from "@/features/home";
+import { InboxPage } from "@/features/inbox";
 import { MeetingsPage } from "@/features/meetings";
 import { SettingsPage } from "@/features/settings";
 import { SharedTaskPage } from "@/features/shared";
@@ -62,6 +63,7 @@ function Gate() {
       <Routes>
         <Route element={<AppShell />}>
           <Route index element={<HomePage />} />
+          <Route path="inbox/:decisionId?" element={<InboxPage />} />
           <Route path="calendar" element={<CalendarPage />} />
           <Route path="board" element={<BoardPage />} />
           <Route path="tasks/:taskId" element={<TaskPage />} />
