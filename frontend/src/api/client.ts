@@ -170,6 +170,8 @@ export const api = {
   meetings: (project_id?: ID) => request<Meeting[]>("GET", `/api/pa/meetings${q({ project_id })}`),
   meeting: (id: ID) => request<Meeting>("GET", `/api/pa/meetings/${id}`),
   requestMeeting: (body: MeetingIn) => request<Meeting>("POST", "/api/pa/meetings", body),
+  /** Room mode: end the wait for remarks so the manager proposes now. */
+  meetingGoAhead: (id: ID) => request<Meeting>("POST", `/api/pa/meetings/${id}/go-ahead`),
   paChat: (message: string, project_id?: ID) =>
     request<PaChatReply>("POST", "/api/pa/chat", { message, project_id }),
   /** Busy time only, never event details: what the team calendar may show about colleagues. */

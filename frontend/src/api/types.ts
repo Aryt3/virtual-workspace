@@ -188,6 +188,23 @@ export interface MeetingLogEntry {
   text: string;
   at: ISODate;
   kind?: MeetingLogKind | string;
+  data?: MeetingLogData; // the same statement in typed form, when the backend sent it
+}
+
+/** Typed form of a log entry: free ranges, the proposed or booked slot, a PA's yes or no. Never event details. */
+export interface MeetingLogData {
+  user_id?: ID; // whose PA is speaking
+  slots?: { start: ISODate; end: ISODate; preferred: boolean }[]; // availability; preferred = inside working hours
+  slot?: { start: ISODate; end: ISODate }; // proposal, confirm
+  accepted?: boolean; // reply
+  decided_by?: "pa" | "human" | "timeout";
+}
+
+/** Room mode: the manager is waiting for people to weigh in before it proposes. */
+export interface MeetingDiscussion {
+  until: ISODate;
+  seconds: number;
+  ready_user_ids: ID[]; // who has spoken in the room since the meeting was requested
 }
 
 export interface Meeting {
@@ -210,6 +227,7 @@ export interface Meeting {
   manager_node_id?: ID | null;
   created_at?: ISODate;
   updated_at?: ISODate;
+  discussion?: MeetingDiscussion | null;
 }
 
 export interface MeetingIn {
