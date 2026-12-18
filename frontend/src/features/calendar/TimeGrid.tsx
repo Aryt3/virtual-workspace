@@ -15,6 +15,8 @@ const FIRST_HOUR = 7;
 const HOURS_IN_VIEW = 13;
 const SNAP = 15;
 const GUTTER = 56;
+/** Px between the centre of the now-badge and the centre of an hour label for both to be readable: one line of text, which grows with the root font size on large screens. */
+const NOW_CLEARANCE = (typeof document === "undefined" ? 16 : parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) + 2;
 /** Room above 07:00 and below 20:00, so the first and last hour labels are not cut in half. */
 const PAD = 10;
 
@@ -211,18 +213,20 @@ export function TimeGrid({ columns, allDay = [], bands = [], nowMinutes, select,
           {/* Time axis */}
           <div className="sticky left-0 z-20 shrink-0 bg-background" style={{ width: GUTTER }} aria-hidden>
             <div className="relative h-full">
-              {Array.from({ length: 23 }, (_, i) => i + 1).map((h) => (
-                <span
-                  key={h}
-                  className={cn(
-                    "absolute right-2 -translate-y-1/2 font-mono text-xs text-muted-foreground",
-                    nowOn && Math.abs(h * 60 - nowMinutes!) < 25 && "invisible",
-                  )}
-                  style={{ top: h * hourH }}
-                >
-                  {toHHMM(h * 60)}
-                </span>
-              ))}
+              {Array.from({ length: 23 }, (_, i) => i + 1).map((h) => {
+                // Next to the now-badge the hour stays on screen: it steps aside, up or down, by as much as the badge covers.
+                const gap = nowOn ? (h * 60 - nowMinutes!) * ppm : Infinity;
+                const nudge = Math.abs(gap) < NOW_CLEARANCE ? (gap < 0 ? -1 : 1) * (NOW_CLEARANCE - Math.abs(gap)) : 0;
+                return (
+                  <span
+                    key={h}
+                    className={cn("absolute right-2 -translate-y-1/2 font-mono text-xs text-muted-foreground", nowOn && Math.abs(gap) < 1.5 && "invisible")}
+                    style={{ top: h * hourH + nudge }}
+                  >
+                    {toHHMM(h * 60)}
+                  </span>
+                );
+              })}
               {nowOn && (
                 <span className="absolute right-1 -translate-y-1/2 rounded-sm bg-brand px-1 font-mono text-xs font-medium text-brand-foreground" style={{ top: nowMinutes! * ppm }}>
                   {toHHMM(nowMinutes!)}
