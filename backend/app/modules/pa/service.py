@@ -13,7 +13,7 @@ from app.core.agent_tree import upsert_node
 from app.core.db import SessionLocal
 from app.core.models import Project, User, now
 
-from . import channels, manager
+from . import channels, manager, slots
 from .adapters import adapter_for
 from .models import Channel, ChannelMessage, Meeting, meeting_dict, utc
 from .render import availability_text, fmt_slot, proposal_reply_text
@@ -293,6 +293,29 @@ class ChannelPA(PAAgent):
         return reply
 
 
+SEARCH_GRID = timedelta(minutes=30)  # slots are proposed on the half hour
+
+
+def current_time() -> datetime:
+    """The clock the search window is held against. Its own function so tests can set the time."""
+    return now()
+
+
+def clamp_window(window_start: datetime, window_end: datetime) -> tuple[datetime, datetime]:
+    """The part of a search window that is still ahead, starting on the grid. A slot must never be proposed
+    in the past, which a window that starts earlier today would otherwise allow.
+
+    Raises ValueError when nothing of the window is left.
+    """
+    window_start, window_end = utc(window_start), utc(window_end)
+    if window_end <= window_start:
+        raise ValueError("window_end must be after window_start")
+    window_start = max(window_start, slots.ceil_to_grid(current_time(), SEARCH_GRID))
+    if window_end <= window_start:
+        raise ValueError("The window is already over: window_end must be in the future")
+    return window_start, window_end
+
+
 async def request_meeting(
     *,
     organizer_id: str,
@@ -308,13 +331,11 @@ async def request_meeting(
 ) -> dict:
     """Central manager entry point. Stores the request, spawns a temporary manager, returns at once."""
     participant_ids = list(dict.fromkeys(participant_ids))
-    window_start, window_end = utc(window_start), utc(window_end)
     if mode not in ("brokered", "channel"):
         raise ValueError("mode must be 'brokered' or 'channel'")
     if not participant_ids:
         raise ValueError("participant_ids must not be empty")
-    if window_end <= window_start:
-        raise ValueError("window_end must be after window_start")
+    window_start, window_end = clamp_window(window_start, window_end)
     if not 5 <= duration_minutes <= 8 * 60:
         raise ValueError("duration_minutes must be between 5 and 480")
     async with SessionLocal() as session:

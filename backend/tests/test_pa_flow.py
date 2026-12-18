@@ -207,6 +207,30 @@ async def test_calendar_events_can_be_edited_and_deleted_by_their_owner(client):
     assert [e["id"] for e in await calendar(client, alice)] == [booked["id"]]
 
 
+async def test_no_slot_is_proposed_in_the_past(client, monkeypatch):
+    from app.modules.pa import service
+
+    users = await trio(client)  # all three are in working hours 14:00-16:00 UTC
+    # The window starts at midnight, but it is already 14:10: the search starts at the next half hour.
+    monkeypatch.setattr(service, "current_time", lambda: at(14, 10))
+    done = await finished(await start_meeting(client, users))
+    assert done["status"] == "scheduled"
+    assert done["window_start"] == at(14, 30).isoformat() and done["slot_start"] == at(14, 30).isoformat()
+    assert all(datetime.fromisoformat(slot["start"]) >= at(14, 30)
+               for e in done["log"] if e["kind"] == "availability" for slot in e["data"]["slots"])
+
+    # A window that is over, or has less than the grid step left, is refused.
+    monkeypatch.setattr(service, "current_time", lambda: at(1, 5, day=1))
+    over = {"title": "x", "duration_minutes": 30, "participant_ids": [users[0]["id"]],
+            "window_start": at(0).isoformat(), "window_end": at(0, day=1).isoformat()}
+    res = await client.post("/api/pa/meetings", json=over)
+    assert res.status_code == 422 and "already over" in res.json()["detail"]
+    assert (await client.post("/api/pa/meetings", json={**over, "window_end": at(1, 20, day=1).isoformat()})
+            ).status_code == 422
+    assert (await client.post("/api/pa/meetings", json={**over, "window_end": at(3, day=1).isoformat()})
+            ).status_code == 200
+
+
 async def test_bad_requests(client):
     users = await trio(client)
     base = {"title": "x", "duration_minutes": 30, "participant_ids": [users[0]["id"]],

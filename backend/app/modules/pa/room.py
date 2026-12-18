@@ -139,6 +139,7 @@ async def _react(channel_id: str, user_id: str, text: str) -> None:
             minutes = max(5, min(int(answer["duration_minutes"] or 30), 480))
             if start.tzinfo is None or end.tzinfo is None or end <= start:
                 raise ValueError("bad window")
+            start, end = service.clamp_window(start, end)  # never look for time in the past
             if answer["action"] == "schedule":
                 await service.request_meeting(
                     organizer_id=user_id, title=answer["title"].strip() or channel["title"], duration_minutes=minutes,

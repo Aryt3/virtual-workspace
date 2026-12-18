@@ -44,6 +44,8 @@ def offline(monkeypatch):
     from app.modules.pa import adapters, llm, service
 
     monkeypatch.setattr(llm, "ENABLED", False)
+    # Search windows are held against the clock; the tests' week must stay ahead of it whenever they run.
+    monkeypatch.setattr(service, "current_time", lambda: MON - timedelta(days=3))
     monkeypatch.setattr(service, "ROOM_WINDOW_SECONDS", 0)  # room mode proposes at once unless a test opens it
     monkeypatch.setattr(adapters, "CONFIRM_TIMEOUT", 5.0)
 

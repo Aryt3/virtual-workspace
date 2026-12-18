@@ -120,7 +120,7 @@ def free_slots(
     return sorted(slots, key=lambda slot: slot.start)
 
 
-def _ceil_to_grid(moment: datetime, step: timedelta) -> datetime:
+def ceil_to_grid(moment: datetime, step: timedelta) -> datetime:
     epoch = datetime(1970, 1, 1, tzinfo=UTC)
     return epoch + -(-(moment - epoch) // step) * step
 
@@ -139,7 +139,7 @@ def candidates(
         common = intersect(common, other)
     out: list[Candidate] = []
     for block_start, block_end in common:
-        start = _ceil_to_grid(block_start, step)
+        start = ceil_to_grid(block_start, step)
         while start + duration <= block_end:
             end = start + duration
             outside = tuple(uid for uid, windows in preferred.items() if not covers(windows, start, end))
