@@ -1,8 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { API_URL } from "../api/client";
-import type { LiveEvent } from "../api/types";
-import { mockEnabled, mockSubscribe } from "../mock";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { API_URL, getToken, onTokenChange } from "@/api/client";
+import type { LiveEvent } from "@/api/types";
+import { mockEnabled, mockSubscribe } from "@/mock";
 
 /*
  * One EventSource for the whole page. Every component calls `useLive(topics, handler)`; the provider keeps the
@@ -11,6 +11,10 @@ import { mockEnabled, mockSubscribe } from "../mock";
  *
  * The backend sends each event once per subscriber even when it matches several of our topics, and labels it
  * with whichever topic matched first, so handlers receive every event and filter on `event.data`, not on topic.
+ *
+ * EventSource cannot set headers, so the login token travels as `?access_token=`; the stream reopens when the
+ * user signs in or out. A share link has no login: it mounts its own provider with `url` set to that link's
+ * stream, which serves one task and ignores topics.
  */
 
 export type LiveStatus = "connecting" | "live" | "offline";
@@ -42,8 +46,9 @@ const EVENT_TYPES = [
   "user.updated",
 ];
 
-export function LiveProvider({ children }: { children: ReactNode }) {
+export function LiveProvider({ children, url }: { children: ReactNode; url?: string }) {
   const qc = useQueryClient();
+  const token = useSyncExternalStore(onTokenChange, getToken);
   const subs = useRef(new Map<number, { topics: string[]; handler: { current: Handler } }>());
   const [topicKey, setTopicKey] = useState("");
   const [status, setStatus] = useState<LiveStatus>("connecting");
@@ -72,7 +77,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
 
     const open = () => {
       setStatus("connecting");
-      es = new EventSource(`${API_URL}/api/events/stream?topics=${encodeURIComponent(topicKey)}`);
+      const auth = token ? `&access_token=${encodeURIComponent(token)}` : "";
+      es = new EventSource(url ?? `${API_URL}/api/events/stream?topics=${encodeURIComponent(topicKey)}${auth}`);
       es.onopen = () => {
         setStatus("live");
         // After a drop we may have missed events: refresh once, in place (no loading states).
@@ -105,7 +111,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       es?.close();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [topicKey]);
+  }, [topicKey, token, url]);
 
   const registry = useMemo<Registry>(
     () => ({

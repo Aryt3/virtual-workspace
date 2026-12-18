@@ -1,109 +1,41 @@
-import { Navigate, NavLink, Outlet, Route, Routes, useLocation } from "react-router-dom";
-import { Sidebar } from "./components/Sidebar";
-import { useLiveStatus } from "./live/useLive";
-import { mockEnabled } from "./mock";
-import { BoardPage } from "./pages/Board";
-import { MeetingsPage } from "./pages/Meetings";
-import { SettingsPage } from "./pages/Settings";
-import { SharedTaskPage } from "./pages/SharedTask";
-import { TaskPage } from "./pages/TaskView";
-import { WhoAreYou } from "./pages/WhoAreYou";
-import { ProjectProvider, SessionProvider, useCurrentProject, useSession } from "./session";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { SetupPage } from "@/features/auth/Setup";
+import { SignInPage } from "@/features/auth/SignIn";
+import { SignUpPage } from "@/features/auth/SignUp";
+import { setTimeZone } from "@/lib/time";
+import { SessionProvider, useSession } from "@/session";
 
 export function App() {
   return (
-    <Routes>
-      <Route path="/shared/:token" element={<SharedTaskPage />} />
-      <Route
-        path="*"
-        element={
-          <SessionProvider>
-            <Authed />
-          </SessionProvider>
-        }
-      />
-    </Routes>
+    <SessionProvider>
+      <Gate />
+    </SessionProvider>
   );
 }
 
-function Authed() {
-  const { me, loading } = useSession();
-  const loc = useLocation();
-  if (loading) return <div className="boot">Connecting…</div>;
-  if (loc.pathname === "/who") return <WhoAreYou />;
-  if (!me) return <Navigate to="/who" replace />;
-  return (
-    <ProjectProvider>
+function Gate() {
+  const { me, loading, needsSetup, signOut } = useSession();
+  const location = useLocation();
+  setTimeZone(me?.timezone);
+
+  if (loading) return null;
+  if (!me)
+    return (
       <Routes>
-        <Route element={<Shell />}>
-          <Route index element={<BoardPage />} />
-          <Route path="tasks/:taskId" element={<TaskPage />} />
-          <Route path="meetings" element={<MeetingsPage />} />
-          <Route path="team" element={<SettingsPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
+        <Route path="/sign-in" element={<SignInPage />} />
+        <Route path="/sign-up" element={<SignUpPage />} />
+        <Route path="*" element={<Navigate to="/sign-in" replace state={{ from: location.pathname + location.search }} />} />
       </Routes>
-    </ProjectProvider>
-  );
-}
-
-function Shell() {
+    );
+  if (needsSetup) return <SetupPage />;
+  // The shell and the screens come back in the next commits.
   return (
-    <div className="shell">
-      <Sidebar />
-      <div className="main">
-        <TopBar />
-        <main className="content">
-          <Outlet />
-        </main>
-      </div>
+    <div className="flex h-svh flex-col items-center justify-center gap-3">
+      <p className="text-sm">Signed in as {me.name}</p>
+      <Button variant="outline" onClick={signOut}>
+        Sign out
+      </Button>
     </div>
-  );
-}
-
-function TopBar() {
-  const { project, projects, select, missing } = useCurrentProject();
-  const live = useLiveStatus();
-  return (
-    <header className="topbar">
-      <div className="project-switch">
-        {project ? (
-          <>
-            <span className="project-client">{project.client || "Internal"}</span>
-            {projects.length > 1 ? (
-              <select value={project.id} onChange={(e) => select(e.target.value)} aria-label="Project">
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="project-name">{project.name}</span>
-            )}
-          </>
-        ) : (
-          <span className="project-name muted">{missing ? "No board module" : "No project yet"}</span>
-        )}
-      </div>
-      <nav className="tabs" aria-label="Sections">
-        <NavLink to="/" end>
-          Board
-        </NavLink>
-        <NavLink to="/meetings">Meetings</NavLink>
-        <NavLink to="/team">Team &amp; settings</NavLink>
-      </nav>
-      <div className="topbar-right">
-        {mockEnabled() && (
-          <a className="mock-flag" href="?mock=0" title="Sample data, not the real backend. Click to leave.">
-            Sample data
-          </a>
-        )}
-        <span className={`live live-${live}`} title={`Live updates: ${live}`}>
-          <span className="live-dot" aria-hidden />
-          {live === "live" ? "Live" : live === "connecting" ? "Connecting" : "Offline"}
-        </span>
-      </div>
-    </header>
   );
 }

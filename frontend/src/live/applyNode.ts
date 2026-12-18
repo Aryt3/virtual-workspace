@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { keys } from "../api/hooks";
-import type { AgentNode, TreeResponse } from "../api/types";
+import { keys } from "@/api/hooks";
+import type { AgentNode, TreeResponse } from "@/api/types";
 
 /** Merge a live `agent_node.upserted` into the cached tree of its task, if that tree is loaded. */
 export function applyNode(qc: QueryClient, node: AgentNode) {

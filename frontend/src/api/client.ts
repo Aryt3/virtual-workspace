@@ -186,10 +186,3 @@ export const api = {
 };
 
 export type { AgentNode };
-
-// Until the sign-in pages replace the picker (next commit).
-export const getUserId = (): string | null => localStorage.getItem("workbench.userId");
-export function setUserId(id: string | null): void {
-  if (id) localStorage.setItem("workbench.userId", id);
-  else localStorage.removeItem("workbench.userId");
-}

@@ -7,7 +7,7 @@
  *
  * To remove: delete src/mock/ and the two imports of "../mock" (api/client.ts, live/useLive.tsx).
  */
-import { ApiError } from "../api/client";
+import { ApiError, getToken } from "../api/client";
 import type { AgentNode, Channel, ChannelMessage, Decision, LiveEvent, Meeting, Run, Task } from "../api/types";
 import { makeFixtures } from "./fixtures";
 
@@ -139,10 +139,32 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
   const [path, qs] = fullPath.split("?");
   const params = new URLSearchParams(qs);
   const b = (body ?? {}) as Record<string, unknown>;
-  const me = localStorage.getItem("workbench.userId");
+  // Mock sessions: the token is "mock:<user id>"; anything else (no token, a real one) is Mara.
+  const token = getToken();
+  const me = token?.startsWith("mock:") && d.users.some((u) => u.id === token.slice(5)) ? token.slice(5) : "u-mara";
   const m = (re: RegExp) => path.match(re);
   let r: RegExpMatchArray | null;
   const out = (v: unknown) => structuredClone(v) as T;
+
+  // auth: every sign-in works, so the sign-in pages can be developed without a backend
+  if (path === "/api/auth/config")
+    return out({ dev_mode: true, demo_users: d.users.map(({ id, name, expertise }) => ({ id, name, expertise })), min_password: 8 });
+  if (path === "/api/auth/me") return out(d.users.find((u) => u.id === me));
+  if (path === "/api/auth/dev-login") {
+    const u = d.users.find((x) => x.id === b.user_id) ?? notFound(path);
+    return out({ token: `mock:${u.id}`, user: u });
+  }
+  if (path === "/api/auth/login") {
+    const u = d.users.find((x) => x.name.toLowerCase().startsWith(String(b.username).toLowerCase())) ?? d.users[0];
+    return out({ token: `mock:${u.id}`, user: u });
+  }
+  if (path === "/api/auth/signup") {
+    const u = { ...d.users[0], id: nid("u"), name: String(b.name), username: String(b.username), email: `${b.username}@users.local`, expertise: [], created_at: now() };
+    d.users.push(u);
+    return out({ token: `mock:${u.id}`, user: u });
+  }
+  if (path === "/api/auth/password") return out({ token: `mock:${me}` });
+  if (path === "/api/auth/logout") return out({ ok: true });
 
   // core
   if (path === "/api/users" && method === "GET") return out(d.users);
@@ -253,7 +275,7 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
   }
 
   // execution
-  if ((r = m(/^\/api\/tasks\/([^/]+)\/deploy$/))) return out(deploy(r[1], me ?? "u-mara"));
+  if ((r = m(/^\/api\/tasks\/([^/]+)\/deploy$/))) return out(deploy(r[1], me));
   if (path === "/api/runs") {
     const uid = params.get("user_id");
     const active = params.get("active") === "true";
@@ -288,13 +310,34 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
   }
   if ((r = m(/^\/api\/tasks\/([^/]+)\/tree$/))) return out({ nodes: d.nodes.filter((n) => n.task_id === r![1]) });
   if ((r = m(/^\/api\/tasks\/([^/]+)\/share$/))) return out({ token: `mock-${r[1]}` });
-  if ((r = m(/^\/api\/shared\/mock-(.+)$/))) {
+  if ((r = m(/^\/api\/shared\/mock-([^/]+)$/))) {
     const t = d.tasks.find((x) => x.id === r![1]) ?? notFound(path);
     const run = d.runs.find((x) => x.task_id === t.id) ?? null;
-    return out({ task: t, run, nodes: d.nodes.filter((n) => n.task_id === t.id) });
+    return out({ task: t, run, nodes: d.nodes.filter((n) => n.task_id === t.id), people: d.users.map(({ id, name }) => ({ id, name })) });
+  }
+  if ((r = m(/^\/api\/shared\/mock-([^/]+)\/log$/))) {
+    const run = d.runs.find((x) => x.task_id === r![1]);
+    return out(run ? (d.logs[run.id] ?? []) : []);
   }
 
   // pa
+  if (path === "/api/pa/availability") {
+    // Two fixed busy blocks per person per day of the window: enough to draw the team calendar.
+    const start = new Date(params.get("start") ?? now());
+    const end = new Date(params.get("end") ?? now());
+    const busy: Record<string, { start: string; end: string }[]> = {};
+    (params.get("user_ids") ?? "").split(",").filter(Boolean).forEach((uid, i) => {
+      busy[uid] = [];
+      for (let day = new Date(start); day < end; day = new Date(day.getTime() + 86400_000)) {
+        for (const [h, len] of [[9 + (i % 3), 1], [13 + ((i * 2) % 3), 1.5]]) {
+          const s = new Date(day);
+          s.setUTCHours(h, 0, 0, 0);
+          busy[uid].push({ start: s.toISOString(), end: new Date(s.getTime() + len * 3600_000).toISOString() });
+        }
+      }
+    });
+    return out({ start: start.toISOString(), end: end.toISOString(), busy });
+  }
   if (path === "/api/pa/meetings" && method === "GET") return out(d.meetings);
   if (path === "/api/pa/meetings" && method === "POST") return out(requestMeeting(b));
   if ((r = m(/^\/api\/pa\/meetings\/([^/]+)$/))) return out(d.meetings.find((x) => x.id === r![1]) ?? notFound(path));

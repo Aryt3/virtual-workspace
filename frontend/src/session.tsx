@@ -1,31 +1,67 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
-import { getUserId, setUserId } from "./api/client";
-import { useProjects, useUsers } from "./api/hooks";
-import type { Project, User } from "./api/types";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
+import { api, getToken, onTokenChange, setToken } from "@/api/client";
+import { keys, useProjects } from "@/api/hooks";
+import type { AuthResult, Project, User } from "@/api/types";
+
+/*
+ * Who is signed in. The token lives in localStorage (api/client.ts); `me` is GET /api/auth/me for that token.
+ * Any request that comes back 401 clears the token, which lands here and shows the sign-in page.
+ */
 
 interface Session {
   me: User | null;
   loading: boolean;
-  signIn(id: string): void;
+  /** True right after sign-up, until the first-run setup is finished or skipped. */
+  needsSetup: boolean;
+  signIn(result: AuthResult, opts?: { firstRun?: boolean }): void;
   signOut(): void;
+  finishSetup(): void;
+  /** Put a fresh copy of my user (from PATCH /api/users/{id} or a live event) into the session. */
+  setMe(user: User): void;
 }
 
 const SessionContext = createContext<Session | null>(null);
+const SETUP_KEY = "vw.setup"; // id of the user who still has to go through first-run setup
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [id, setId] = useState<string | null>(getUserId());
-  const users = useUsers();
-  const me = users.data?.find((u) => u.id === id) ?? null;
+  const qc = useQueryClient();
+  const token = useSyncExternalStore(onTokenChange, getToken);
+  const [setupFor, setSetupFor] = useState(() => localStorage.getItem(SETUP_KEY));
+  const meQuery = useQuery({
+    queryKey: [...keys.me, token],
+    queryFn: api.me,
+    enabled: !!token,
+    retry: false,
+    staleTime: Infinity,
+  });
+  const me = token ? (meQuery.data ?? null) : null;
+
   const value: Session = {
     me,
-    loading: users.isLoading,
-    signIn(next) {
-      setUserId(next);
-      setId(next);
+    loading: !!token && meQuery.isLoading,
+    needsSetup: !!me && setupFor === me.id,
+    signIn(result, opts) {
+      if (opts?.firstRun) {
+        localStorage.setItem(SETUP_KEY, result.user.id);
+        setSetupFor(result.user.id);
+      }
+      qc.clear(); // nothing cached for a previous user may survive
+      qc.setQueryData([...keys.me, result.token], result.user);
+      setToken(result.token);
     },
     signOut() {
-      setUserId(null);
-      setId(null);
+      void api.logout().catch(() => undefined);
+      setToken(null);
+      qc.clear();
+    },
+    finishSetup() {
+      localStorage.removeItem(SETUP_KEY);
+      setSetupFor(null);
+    },
+    setMe(user) {
+      qc.setQueryData([...keys.me, token], user);
+      qc.setQueryData<User[]>(keys.users, (l) => l?.map((x) => (x.id === user.id ? user : x)));
     },
   };
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
@@ -44,7 +80,7 @@ export function useMe(): User {
   return me;
 }
 
-const PROJECT_KEY = "workbench.projectId";
+const PROJECT_KEY = "vw.projectId";
 
 interface CurrentProject {
   project: Project | null;
@@ -55,7 +91,7 @@ interface CurrentProject {
 }
 const ProjectContext = createContext<CurrentProject | null>(null);
 
-/** The project the user last looked at, falling back to the first one. Null while loading or with no board module. */
+/** The project the user last looked at, falling back to the first one. Null while loading or when there is none. */
 export function ProjectProvider({ children }: { children: ReactNode }) {
   const projects = useProjects();
   const [stored, setStored] = useState(() => localStorage.getItem(PROJECT_KEY));
