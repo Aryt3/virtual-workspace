@@ -21,19 +21,26 @@ export function MeetingsPage() {
 
   useLive([`user:${me.id}`, pid && `project:${pid}`], (e) => {
     if (e.type === "meeting.updated") {
-      qc.setQueryData<Meeting[]>(keys.meetings(pid), (l) => (l ? upsert(l, e.data, true) : l));
+      const m = e.data;
+      // The list is the project's meetings (or all of them with no project); the user topic also brings others.
+      if (pid && m.project_id !== pid) return;
+      qc.setQueryData<Meeting[]>(keys.meetings(pid), (l) => (l ? upsert(l, m, true) : l));
+      // The temporary manager writes to the project manager's memory when it finishes.
+      if ((m.status === "scheduled" || m.status === "failed") && m.summary && m.project_id)
+        qc.invalidateQueries({ queryKey: keys.memory(m.project_id) });
     }
     if (e.type === "channel.updated") {
       qc.setQueryData<Channel[]>(keys.channels(me.id), (l) =>
         l && e.data.participant_ids.includes(me.id) ? upsert(l, e.data, true) : l,
       );
       qc.setQueryData<Channel>(keys.channel(e.data.id), (c) => (c ? { ...c, ...e.data, messages: c.messages } : c));
+      if (e.data.status === "resolved" && e.data.project_id) qc.invalidateQueries({ queryKey: keys.memory(e.data.project_id) });
     }
     if (e.type === "channel.message") {
-      const add = (c: Channel | undefined) =>
-        c && !c.messages.some((m) => m.id === e.data.id) ? { ...c, messages: [...c.messages, e.data] } : c;
-      qc.setQueryData<Channel>(keys.channel(e.data.channel_id), add);
-      qc.setQueryData<Channel[]>(keys.channels(me.id), (l) => l?.map((c) => (c.id === e.data.channel_id ? add(c)! : c)));
+      // Only the open room holds messages; the list (and its events) carry channel fields alone.
+      qc.setQueryData<Channel>(keys.channel(e.data.channel_id), (c) =>
+        c && !(c.messages ?? []).some((m) => m.id === e.data.id) ? { ...c, messages: [...(c.messages ?? []), e.data] } : c,
+      );
     }
   });
 
@@ -99,7 +106,7 @@ export function MeetingsPage() {
                     <span className="meet-title">{c.title}</span>
                     <span className="meet-row">
                       <Status status={c.status} />
-                      <span className="muted">{c.messages.length} messages</span>
+                      <span className="muted">{c.topic}</span>
                     </span>
                   </button>
                 </li>
@@ -381,11 +388,11 @@ function ChannelView({ channelId, embedded }: { channelId: ID; embedded?: boolea
       setText("");
       if (msg && typeof msg === "object" && "id" in msg)
         qc.setQueryData<Channel>(keys.channel(channelId), (c) =>
-          c && !c.messages.some((m) => m.id === msg.id) ? { ...c, messages: [...c.messages, msg] } : c,
+          c && !(c.messages ?? []).some((m) => m.id === msg.id) ? { ...c, messages: [...(c.messages ?? []), msg] } : c,
         );
     },
   });
-  const count = ch.data?.messages.length ?? 0;
+  const count = ch.data?.messages?.length ?? 0;
   useEffect(() => {
     scrollToEnd(end.current);
   }, [count]);
@@ -393,6 +400,7 @@ function ChannelView({ channelId, embedded }: { channelId: ID; embedded?: boolea
   if (ch.isLoading || ch.isError || !ch.data)
     return <QueryState error={ch.error} loading={ch.isLoading} module="pa" what="PA rooms" />;
   const c = ch.data;
+  const messages = c.messages ?? [];
   return (
     <div className={`room${embedded ? " room-embedded" : ""}`}>
       {!embedded && (
@@ -417,12 +425,13 @@ function ChannelView({ channelId, embedded }: { channelId: ID; embedded?: boolea
         <span><span className="legend-human" /> A person</span>
       </div>
       <ol className="room-log">
-        {c.messages.map((m, i) => (
-          <RoomMessage key={m.id} m={m} prev={c.messages[i - 1]} users={users} meId={me.id} />
+        {messages.map((m, i) => (
+          <RoomMessage key={m.id} m={m} prev={messages[i - 1]} users={users} meId={me.id} />
         ))}
-        {c.messages.length === 0 && <li className="muted">The manager will open the conversation.</li>}
+        {messages.length === 0 && <li className="muted">The manager will open the conversation.</li>}
         <div ref={end} />
       </ol>
+      {c.status === "resolved" && c.summary && <p className="room-summary">{c.summary}</p>}
       {c.status === "open" && (
         <form
           className="composer room-composer"

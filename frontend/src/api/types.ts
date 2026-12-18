@@ -175,6 +175,15 @@ export interface Meeting {
   mode?: MeetingMode;
   channel_id?: ID | null;
   project_id?: ID | null;
+  organizer_id?: ID;
+  summary?: string; // the manager's closing note, once scheduled or failed
+  note?: string;
+  duration_minutes?: number;
+  window_start?: ISODate;
+  window_end?: ISODate;
+  manager_node_id?: ID | null;
+  created_at?: ISODate;
+  updated_at?: ISODate;
 }
 
 export interface MeetingIn {
@@ -189,7 +198,8 @@ export interface MeetingIn {
 
 export interface MemoryEntry {
   id: ID;
-  kind: string;
+  kind: string; // meeting | meeting_failed | channel
+  meeting_id?: ID | null;
   text: string;
   created_at: ISODate;
 }
@@ -219,7 +229,10 @@ export interface Channel {
   status: ChannelStatus;
   participant_ids: ID[];
   project_id: ID | null;
-  messages: ChannelMessage[];
+  meeting_id?: ID | null; // set when the room was opened to schedule one meeting
+  summary?: string;
+  created_at?: ISODate;
+  messages?: ChannelMessage[]; // only on GET /api/pa/channels/{id} (and POST); lists and events leave it out
 }
 
 export interface ChannelIn {

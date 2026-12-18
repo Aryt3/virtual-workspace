@@ -1757,6 +1757,12 @@ input[aria-invalid="true"] {
   padding: 10px 18px 0;
   color: var(--ink-2);
 }
+.room-summary {
+  margin: 10px 18px 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--rule-2);
+  color: var(--ink-2);
+}
 .room-legend {
   display: flex;
   flex-wrap: wrap;

@@ -68,7 +68,7 @@ function applyRemote(e: LiveEvent) {
       return upsert(d.meetings, e.data);
     case "channel.message": {
       const c = d.channels.find((x) => x.id === e.data.channel_id);
-      if (c && !c.messages.some((m) => m.id === e.data.id)) c.messages.push(e.data);
+      if (c && !(c.messages ??= []).some((m) => m.id === e.data.id)) c.messages.push(e.data);
       return;
     }
   }
@@ -328,7 +328,7 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
   if ((r = m(/^\/api\/pa\/channels\/([^/]+)\/messages$/))) {
     const c = d.channels.find((x) => x.id === r![1]) ?? notFound(path);
     const msg: ChannelMessage = { id: nid("cm"), from_kind: "human", from_user_id: me, text: String(b.text), at: now(), channel_id: c.id };
-    c.messages.push(msg);
+    (c.messages ??= []).push(msg);
     emit("channel.message", msg);
     setTimeout(() => managerSays(c, "Noted. Re-checking the overlap with that in mind."), 1400);
     return out(msg);
@@ -343,7 +343,7 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
 
 function managerSays(c: Channel, text: string) {
   const msg: ChannelMessage = { id: nid("cm"), from_kind: "manager", from_user_id: null, text, at: now(), channel_id: c.id };
-  c.messages.push(msg);
+  (c.messages ??= []).push(msg);
   emit("channel.message", msg);
 }
 
