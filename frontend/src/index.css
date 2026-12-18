@@ -199,6 +199,11 @@
   background-image: repeating-linear-gradient(135deg, var(--border) 0 1px, transparent 1px 6px);
   background-color: var(--subtle);
 }
+/* A colleague's busy time in the calendar: the same hatching, dark enough to read as taken rather than disabled. */
+@utility bg-hatch-busy {
+  background-image: repeating-linear-gradient(135deg, var(--placeholder) 0 1px, transparent 1px 6px);
+  background-color: var(--muted);
+}
 @utility bg-hatch-attention {
   background-image: repeating-linear-gradient(135deg, var(--status-attention-border) 0 1px, transparent 1px 6px);
   background-color: var(--status-attention-subtle);

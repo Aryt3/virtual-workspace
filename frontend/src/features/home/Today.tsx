@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import type { ISODate, Meeting, User } from "@/api/types";
-import { dayKey, formatRange, formatTime, StatusBadge, UserAvatarGroup } from "@/components/app";
+import { Digits, dayKey, formatRange, formatTime, StatusBadge, UserAvatarGroup } from "@/components/app";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { CalendarEvent } from "./data";
@@ -120,8 +120,8 @@ function Row({ item, users, past, current, withDay }: { item: Item; users: User[
   const hold = item.kind === "hold";
   const people = item.meeting ? item.meeting.participant_ids.map((id) => users.find((u) => u.id === id)) : [];
   const time = (
-    <time dateTime={item.start} className={cn("shrink-0 font-mono text-xs", !withDay && "w-22", current ? "font-medium text-brand" : "text-muted-foreground")}>
-      {withDay ? formatRange(item.start, item.end) : `${formatTime(item.start)}–${formatTime(item.end)}`}
+    <time dateTime={item.start} className={cn("shrink-0 text-xs", !withDay && "w-22", current ? "font-medium text-brand" : "text-muted-foreground")}>
+      <Digits>{withDay ? formatRange(item.start, item.end) : `${formatTime(item.start)}–${formatTime(item.end)}`}</Digits>
     </time>
   );
   // My events carry the accent bar, as on the calendar; a hold is amber because it waits on a person.

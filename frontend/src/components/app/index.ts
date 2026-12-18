@@ -1,6 +1,7 @@
 // The shared building blocks. Screens import from "@/components/app" and do not re-implement any of these.
 export { DecisionActions, DecisionContextLink, decisionContext, decisionKind } from "./decision-actions";
 export { DecisionToast, DecisionToaster } from "./decision-toaster";
+export { Digits } from "./digits";
 export { EmptyState } from "./empty-state";
 export { PageActions, useBreadcrumb, type Crumb } from "./page-chrome";
 export { PageHeader } from "./page-header";

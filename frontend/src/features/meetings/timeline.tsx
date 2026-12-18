@@ -2,7 +2,7 @@ import { Check, Info, NotebookPen, Waypoints, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { firstName } from "@/api/hooks";
 import type { ID } from "@/api/types";
-import { formatTime, UserAvatar } from "@/components/app";
+import { Digits, formatTime, UserAvatar } from "@/components/app";
 import { cn } from "@/lib/utils";
 import type { Range, Row } from "./model";
 
@@ -31,14 +31,14 @@ export function RangeChip({ range, tone = "free" }: { range: Range; tone?: "free
   return (
     <span
       className={cn(
-        "inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 font-mono text-xs whitespace-nowrap",
+        "inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 text-xs whitespace-nowrap",
         tone === "free" && "bg-background text-foreground-secondary",
         tone === "proposed" && "border-dashed border-border-strong bg-background text-foreground",
         tone === "booked" && "border-transparent bg-status-done-subtle text-status-done",
       )}
     >
       {tone === "booked" && <Check className="size-3" strokeWidth={2.25} aria-hidden />}
-      {range.label}
+      <Digits>{range.label}</Digits>
       {range.zone && <span className="text-muted-foreground">{range.zone}</span>}
     </span>
   );

@@ -97,7 +97,7 @@ export function TeamDay({ me, day, now, meetings, requesting, onRequest }: Props
         } else {
           for (const [a, b] of busy.get(person.id) ?? []) {
             const at = clipToDay(a, b, day, tz);
-            if (at) blocks.push({ key: `b:${a}`, ...at, past: b <= minute, content: <BusyBlock person={person} label={at.end - at.start > 20} /> });
+            if (at) blocks.push({ key: `b:${a}`, ...at, past: b <= minute, content: <BusyBlock person={person} label={busyLabel(at.start, at.end, day === current.day ? current.minutes : null)} /> });
           }
         }
         return {
@@ -192,10 +192,18 @@ function PersonHeader({ person, isMe }: { person: User; isMe: boolean }) {
             </Tooltip>
           )}
         </div>
-        <div className="truncate font-mono text-xs text-muted-foreground">
-          {formatHours(person.work_start, person.work_end)} {zoneLabel(person.timezone)}
+        <div className="truncate text-xs text-muted-foreground">
+          <span className="font-mono tabular-nums">{formatHours(person.work_start, person.work_end)}</span> {zoneLabel(person.timezone)}
         </div>
       </div>
     </div>
   );
+}
+
+/** Where "Busy" goes in a block: at the top, unless the now-line is crossing the top, then at the bottom, or nowhere if the block is too short for either. */
+function busyLabel(start: number, end: number, now: number | null): "top" | "bottom" | false {
+  if (end - start <= 20) return false;
+  const crossed = now != null && now >= start - 4 && now <= start + 26;
+  if (!crossed) return "top";
+  return end - now! > 30 ? "bottom" : false;
 }

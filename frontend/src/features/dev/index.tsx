@@ -162,7 +162,8 @@ export function KitPage() {
           <Box className="rounded-lg shadow-md" label="shadow-md menus" />
           <Box className="rounded-xl shadow-lg" label="shadow-lg dialogs" />
           <Box className="rounded-lg shadow-lift" label="shadow-lift drag" />
-          <Box className="rounded-md bg-hatch" label="bg-hatch busy" />
+          <Box className="rounded-md bg-hatch" label="bg-hatch private" />
+          <Box className="rounded-md border-border-strong bg-hatch-busy" label="bg-hatch-busy busy" />
           <Box className="rounded-md border-dashed border-status-attention bg-hatch-attention" label="bg-hatch-attention hold" />
           <Box className="rounded-lg bg-dot-grid" label="bg-dot-grid canvas" />
         </div>

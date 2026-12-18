@@ -1,7 +1,7 @@
 import { BookOpenText } from "lucide-react";
 import { useState } from "react";
 import type { MemoryEntry } from "@/api/types";
-import { formatAgo } from "@/components/app";
+import { Digits, formatAgo } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -46,8 +46,8 @@ export function ManagerMemory({ entries, loading, hasProject }: { entries: Memor
               <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span>{kindLabel(m.kind)}</span>
                 <span aria-hidden>·</span>
-                <time dateTime={m.created_at} className="font-mono">
-                  {formatAgo(m.created_at)}
+                <time dateTime={m.created_at}>
+                  <Digits>{formatAgo(m.created_at)}</Digits>
                 </time>
               </p>
             </li>

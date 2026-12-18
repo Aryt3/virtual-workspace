@@ -1,7 +1,7 @@
 import { Inbox } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { Decision, Meeting, Task } from "@/api/types";
-import { DecisionActions, DecisionContextLink, decisionKind, EmptyState, formatAgo, formatRange } from "@/components/app";
+import { Digits, DecisionActions, DecisionContextLink, decisionKind, EmptyState, formatAgo, formatRange } from "@/components/app";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const SHOWN = 5;
@@ -52,8 +52,8 @@ function DecisionCard({ decision: d, about }: { decision: Decision; about: strin
       <div className="flex items-center gap-1.5">
         <span className="size-2 shrink-0 rounded-full bg-status-attention" aria-hidden />
         <span className="type-meta text-status-attention-text">{kind.label}</span>
-        <time dateTime={d.created_at} className="ml-auto font-mono text-xs text-muted-foreground">
-          {formatAgo(d.created_at)}
+        <time dateTime={d.created_at} className="ml-auto text-xs text-muted-foreground">
+          <Digits>{formatAgo(d.created_at)}</Digits>
         </time>
       </div>
       <Link to={`/inbox/${d.id}`} className="type-title line-clamp-3 whitespace-pre-wrap outline-none hover:underline focus-visible:underline">

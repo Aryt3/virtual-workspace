@@ -30,11 +30,13 @@ interface UserAvatarProps {
   size?: number;
   /** This is the person's PA speaking, not the person: adds the small bot badge. */
   pa?: boolean;
+  /** One initial instead of two: for avatars that overlap in a stack, where two letters at 20px are not legible. */
+  compact?: boolean;
   className?: string;
 }
 
 /** A person, or with `pa` their personal assistant. Initials on the user's own hue. */
-export function UserAvatar({ user, size = 24, pa = false, className }: UserAvatarProps) {
+export function UserAvatar({ user, size = 24, pa = false, compact = false, className }: UserAvatarProps) {
   if (!user) {
     return (
       <span
@@ -60,13 +62,13 @@ export function UserAvatar({ user, size = 24, pa = false, className }: UserAvata
       style={{
         width: size,
         height: size,
-        fontSize: Math.max(9, Math.round(size * 0.4)),
+        fontSize: Math.max(9, Math.round(size * (compact ? 0.5 : 0.4))),
         lineHeight: 1,
         background: `hsl(${hue} 70% 93%)`,
         color: `hsl(${hue} 55% 28%)`,
       }}
     >
-      {initials(user.name)}
+      {compact ? initials(user.name).slice(0, 1) : initials(user.name)}
       {pa && (
         <span
           className="absolute -right-1 -bottom-1 flex items-center justify-center rounded-full border border-border bg-background text-foreground-secondary"
@@ -94,7 +96,7 @@ export function UserLabel({ user, size = 20, pa = false, className }: UserAvatar
   );
 }
 
-/** Overlapping avatars for participants; anything past `max` becomes "+N". */
+/** Overlapping avatars for participants; anything past `max` becomes "+N". Below 28px they show one initial each. */
 export function UserAvatarGroup({ users, size = 24, max = 4, className }: { users: (Person | null | undefined)[]; size?: number; max?: number; className?: string }) {
   const known = users.filter((u): u is Person => !!u);
   const shown = known.slice(0, max);
@@ -102,7 +104,7 @@ export function UserAvatarGroup({ users, size = 24, max = 4, className }: { user
   return (
     <span data-slot="user-avatar-group" className={cn("inline-flex items-center", className)}>
       {shown.map((u, i) => (
-        <UserAvatar key={u.id} user={u} size={size} className={cn("ring-2 ring-background", i > 0 && "-ml-1")} />
+        <UserAvatar key={u.id} user={u} size={size} compact={size < 28} className={cn("ring-2 ring-background", i > 0 && "-ml-1")} />
       ))}
       {rest > 0 && (
         <span

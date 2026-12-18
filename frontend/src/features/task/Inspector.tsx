@@ -6,6 +6,7 @@ import { api } from "@/api/client";
 import { firstName } from "@/api/hooks";
 import type { AgentNode, Decision, ID, Run, RunLogEntry, Task } from "@/api/types";
 import {
+  Digits,
   DecisionActions,
   EmptyState,
   formatDateTime,
@@ -235,14 +236,14 @@ function Details({ task, run, tree, people }: Pick<InspectorProps, "task" | "run
               <UserLabel user={people.get(run.user_id) ?? null} />
             </Row>
             <Row label="Started">
-              <time dateTime={run.created_at} className="font-mono text-13">
-                {formatDateTime(run.created_at)}
+              <time dateTime={run.created_at} className="text-13">
+                <Digits>{formatDateTime(run.created_at)}</Digits>
               </time>
             </Row>
             {run.finished_at && (
               <Row label="Finished">
-                <time dateTime={run.finished_at} className="font-mono text-13">
-                  {formatDateTime(run.finished_at)}
+                <time dateTime={run.finished_at} className="text-13">
+                  <Digits>{formatDateTime(run.finished_at)}</Digits>
                 </time>
                 <span className="text-muted-foreground">after {formatDuration(run.created_at, run.finished_at)}</span>
               </Row>

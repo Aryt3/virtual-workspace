@@ -5,7 +5,7 @@ Slick, modern, minimal, practical. Reference points: Linear, Vercel dashboard, N
 ## Stack
 
 - Tailwind 4, shadcn/ui (new-york style, zinc base) on Radix, `lucide-react` icons. Use shadcn components as shipped; do not hand-roll a control shadcn already has.
-- Fonts: Geist (UI) and Geist Mono (times, ids, logs) via `@fontsource-variable/geist` and `@fontsource-variable/geist-mono`. Tabular figures on anything numeric.
+- Fonts: Geist (UI) and Geist Mono (times, ids, logs) via `@fontsource-variable/geist` and `@fontsource-variable/geist-mono`. Tabular figures on anything numeric. In a label that mixes words and digits ("Fri 18 Dec, 09:05") only the digits are mono: wrap the formatted string in `Digits`.
 - Calendar: `@ilamy/calendar` (MIT, Tailwind 4 + shadcn tokens, resource columns for people side by side). Its README notes a timezone gap around DST; the team spans Vienna and London, so test that first. Fall back to a hand-built time grid if it does not hold up.
 - Keep: TanStack Query, the single SSE hook (`live/useLive.tsx`, `live/applyNode.ts`), `api/client.ts`, `api/types.ts`, `api/hooks.ts`, dnd-kit board behaviour, xyflow + dagre, optimistic decision answers, mock mode (`?mock=1`).
 - Light theme only for now. All colours as shadcn CSS variables so dark is a later token change.

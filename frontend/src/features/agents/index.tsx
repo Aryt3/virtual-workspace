@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "@/api/client";
 import { isActiveRun, keys, useUserMap } from "@/api/hooks";
 import type { Run } from "@/api/types";
-import { EmptyState, formatDateTime, PageHeader, SegmentedControl, StatusDot, statusInfo, UserLabel } from "@/components/app";
+import { Digits, EmptyState, formatDateTime, PageHeader, SegmentedControl, StatusDot, statusInfo, UserLabel } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -117,8 +117,8 @@ export function AgentsPage() {
                     <AgentCount run={r} />
                   </TableCell>
                   <TableCell className="py-0">
-                    <time dateTime={r.created_at} className="font-mono text-foreground-secondary">
-                      {formatDateTime(r.created_at)}
+                    <time dateTime={r.created_at} className="text-foreground-secondary">
+                      <Digits>{formatDateTime(r.created_at)}</Digits>
                     </time>
                   </TableCell>
                   <TableCell className="py-0 pr-4">

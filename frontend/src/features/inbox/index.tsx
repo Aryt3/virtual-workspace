@@ -4,7 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { useInbox, useTask, useUserMap } from "@/api/hooks";
 import type { Decision } from "@/api/types";
-import { DecisionActions, DecisionContextLink, decisionKind, EmptyState, PageHeader, formatAgo, formatDateTime, formatRange, StatusBadge, UserAvatarGroup, UserLabel } from "@/components/app";
+import { Digits, DecisionActions, DecisionContextLink, decisionKind, EmptyState, PageHeader, formatAgo, formatDateTime, formatRange, StatusBadge, UserAvatarGroup, UserLabel } from "@/components/app";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useMe } from "@/session";
@@ -68,8 +68,8 @@ function InboxRow({ decision: d, selected, onSelect }: { decision: Decision; sel
           <span className="truncate">{kind.label}</span>
         </span>
       </span>
-      <time dateTime={d.created_at} className="mt-0.5 shrink-0 font-mono text-xs text-muted-foreground">
-        {formatAgo(d.created_at)}
+      <time dateTime={d.created_at} className="mt-0.5 shrink-0 text-xs text-muted-foreground">
+        <Digits>{formatAgo(d.created_at)}</Digits>
       </time>
     </button>
   );
@@ -84,7 +84,9 @@ function InboxDetail({ decision: d }: { decision: Decision }) {
           <kind.icon className="size-4 text-status-attention" strokeWidth={1.5} aria-hidden />
           <span className="font-medium text-status-attention-text">{kind.label}</span>
           <span aria-hidden>·</span>
-          <time dateTime={d.created_at}>{formatDateTime(d.created_at)}</time>
+          <time dateTime={d.created_at}>
+            <Digits>{formatDateTime(d.created_at)}</Digits>
+          </time>
         </div>
         <h2 className="type-section whitespace-pre-wrap">{d.question}</h2>
       </header>
@@ -140,7 +142,9 @@ function DecisionContext({ decision: d }: { decision: Decision }) {
               <StatusBadge status={m.status} />
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="font-mono text-13 text-foreground-secondary">{m.slot_start ? formatRange(m.slot_start, m.slot_end) : "No slot yet"}</span>
+              <span className="text-13 text-foreground-secondary">
+                <Digits>{m.slot_start ? formatRange(m.slot_start, m.slot_end) : "No slot yet"}</Digits>
+              </span>
               <UserAvatarGroup users={m.participant_ids.map((id) => users.get(id))} size={20} />
               <DecisionContextLink decision={d} className="ml-auto" />
             </div>

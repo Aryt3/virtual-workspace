@@ -5,7 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { keys, useInbox, useUserMap } from "@/api/hooks";
 import type { Channel, ID, Meeting } from "@/api/types";
-import { EmptyState, formatRange, PageActions, PageHeader, RequestMeetingDialog, StatusBadge, UserAvatarGroup } from "@/components/app";
+import { Digits, EmptyState, formatRange, PageActions, PageHeader, RequestMeetingDialog, StatusBadge, UserAvatarGroup } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLive } from "@/live/useLive";
@@ -150,8 +150,8 @@ export function MeetingsPage() {
                     </span>
                     <span className="flex min-w-0 items-center gap-2">
                       {i.kind === "meeting" ? (
-                        <span className={cn("min-w-0 flex-1 truncate font-mono text-xs", i.meeting.status === "scheduled" ? "text-foreground-secondary" : "text-muted-foreground")}>
-                          {i.meeting.slot_start ? formatRange(i.meeting.slot_start, i.meeting.slot_end) : i.meeting.status === "failed" ? "Not scheduled" : "No time yet"}
+                        <span className={cn("min-w-0 flex-1 truncate text-xs", i.meeting.status === "scheduled" ? "text-foreground-secondary" : "text-muted-foreground")}>
+                          <Digits>{i.meeting.slot_start ? formatRange(i.meeting.slot_start, i.meeting.slot_end) : i.meeting.status === "failed" ? "Not scheduled" : "No time yet"}</Digits>
                         </span>
                       ) : (
                         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{i.room.topic || "Open room"}</span>

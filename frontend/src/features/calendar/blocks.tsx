@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { firstName, useUserMap } from "@/api/hooks";
 import type { CalendarEvent, Meeting, User } from "@/api/types";
-import { DecisionActions, formatRange, formatTime, StatusBadge, StatusDot, UserAvatarGroup, UserLabel } from "@/components/app";
+import { Digits, DecisionActions, formatRange, formatTime, StatusBadge, StatusDot, UserAvatarGroup, UserLabel } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -259,13 +259,17 @@ export function CollectingChip({ meeting }: { meeting: Meeting }) {
 
 // ---- a colleague's time --------------------------------------------------------------------------------
 
-/** Flat, hatched, not clickable. There is nothing behind it to open. */
-export function BusyBlock({ person, label = true }: { person: User; label?: boolean }) {
+/**
+ * Flat, hatched, not clickable. There is nothing behind it to open. `label` says where the word goes:
+ * "bottom" is for a block whose top the now-line is crossing, so the line never strikes the word through.
+ */
+export function BusyBlock({ person, label = "top" }: { person: User; label?: "top" | "bottom" | false }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <div data-block="busy" aria-label="Busy" className={cn("flex h-full w-full cursor-default overflow-hidden border bg-hatch px-1.5 text-xs leading-4 text-muted-foreground", label ? "rounded-md" : "rounded-sm")}>
-          {label && <span className="truncate pt-0.5">Busy</span>}
+        <div data-block="busy" aria-label="Busy" className={cn("flex h-full w-full cursor-default overflow-hidden border border-border-strong bg-hatch-busy px-1.5 text-xs leading-4 font-medium text-foreground-secondary", label ? "rounded-md" : "rounded-sm")}>
+          {/* The label sits on a plain chip so the hatching (and the now-line) never runs through the word. */}
+          {label && <span className={cn("h-4 truncate rounded-sm bg-muted px-1", label === "bottom" ? "mt-auto mb-0.5" : "mt-0.5")}>Busy</span>}
         </div>
       </TooltipTrigger>
       <TooltipContent>Only {firstName(person)}’s PA can see the details</TooltipContent>
@@ -281,7 +285,11 @@ function Detail({ title, when, badge, children }: { title: string; when?: string
       <div className="grid gap-1">
         {badge && <div>{badge}</div>}
         <p className="type-title">{title}</p>
-        {when && <p className="font-mono text-13 text-foreground-secondary">{when}</p>}
+        {when && (
+          <p className="text-13 text-foreground-secondary">
+            <Digits>{when}</Digits>
+          </p>
+        )}
       </div>
       {children}
     </div>
