@@ -247,6 +247,38 @@ export function makeFixtures() {
     },
   ];
 
+  // Meeting logs in the backend's own shape (kinds, labels, typed `data`), so the transcript reads as it does live.
+  const MGR = "Temporary manager";
+  const ALL = "All PAs";
+  const paOf = (id: string) => `${users.find((u) => u.id === id)!.name}'s PA`;
+  const nameOf = (id: string) => users.find((u) => u.id === id)!.name;
+  const span = (day: number, from: string, to: string) => ({ start: `2026-12-${day}T${from}:00Z`, end: `2026-12-${day}T${to}:00Z` });
+  const free = (id: string, min: number, slots: { start: string; end: string; preferred?: boolean }[]): Meeting["log"][number] => ({
+    from: paOf(id),
+    to: MGR,
+    kind: "availability",
+    text: `${nameOf(id)} is free: ${slots.length} windows.`,
+    at: at(min),
+    data: { user_id: id, slots: slots.map((x) => ({ preferred: true, ...x })) },
+  });
+  const yes = (id: string, min: number, by: "pa" | "human" = "pa"): Meeting["log"][number] => ({
+    from: paOf(id),
+    to: MGR,
+    kind: "reply",
+    text: by === "pa" ? `Works for ${nameOf(id)}.` : `${nameOf(id)} confirmed personally.`,
+    at: at(min),
+    data: { user_id: id, accepted: true, decided_by: by },
+  });
+
+  const goLiveAsk = "Mara Lindqvist needs \"Payments go-live check\" (30 min) with Mara Lindqvist, Tomasz Wierzbicki, Aiko Brandt, between Fri 18 Dec 09:00 and Tue 22 Dec 18:00 (Europe/Vienna). Please send free time only, no event details.";
+  const goLiveAway = "Tomasz Wierzbicki's dot did not answer within 60 s, so the workspace calendar answers for Tomasz Wierzbicki in this request.";
+  const goLiveWait = "Everyone's free time is in and 3 times work for all of you. If you have a preference, say it here: I will propose in 45 seconds, or sooner once everyone has spoken.";
+  const goLiveFree = [
+    free("u-mara", 31, [span(18, "13:00", "15:00"), span(21, "08:00", "09:30"), span(22, "12:00", "14:00"), { ...span(21, "16:00", "17:30"), preferred: false }]),
+    free("u-tomasz", 32, [span(21, "08:00", "11:00"), span(22, "09:00", "13:00")]),
+    free("u-aiko", 32, [span(21, "09:00", "10:30"), span(22, "12:30", "16:00")]),
+  ];
+
   const meetings: Meeting[] = [
     {
       id: "m-review",
@@ -256,17 +288,19 @@ export function makeFixtures() {
       slot_end: "2026-12-24T13:30:00Z",
       participant_ids: ["u-mara", "u-jonas"],
       project_id: project.id,
+      organizer_id: "u-jonas",
+      duration_minutes: 30,
+      window_start: "2026-12-21T08:00:00Z",
+      window_end: "2026-12-24T23:00:00Z",
+      created_at: at(20),
       mode: "brokered",
       channel_id: null,
       log: [
-        { from: "manager", to: "pa:u-mara", text: "Need 30 min between Mon 22 and Thu 24 Dec, 09:00 to 17:00. Which slots are free?", at: at(20) },
-        { from: "manager", to: "pa:u-jonas", text: "Need 30 min between Mon 22 and Thu 24 Dec, 09:00 to 17:00. Which slots are free?", at: at(20) },
-        { from: "pa:u-mara", to: "manager", text: "Free: Tue 22 10:00 to 11:00, Thu 24 13:00 to 15:00, Thu 24 16:00 to 16:30.", at: at(21) },
-        { from: "pa:u-jonas", to: "manager", text: "Free: Wed 23 09:00 to 10:00, Thu 24 13:00 to 14:00.", at: at(22) },
-        { from: "manager", to: "pa:u-mara", text: "Proposing Thu 24 13:00 to 13:30. Please hold it.", at: at(23) },
-        { from: "manager", to: "pa:u-jonas", text: "Proposing Thu 24 13:00 to 13:30. Please hold it.", at: at(23) },
-        { from: "pa:u-jonas", to: "manager", text: "Held. Jonas confirmed.", at: at(24) },
-        { from: "pa:u-mara", to: "manager", text: "Held. Waiting for Mara to confirm.", at: at(25) },
+        { from: MGR, to: ALL, kind: "request", text: "Jonas Feld needs \"Checkout review with Halden\" (30 min) with Mara Lindqvist, Jonas Feld, between Mon 21 Dec 09:00 and Thu 24 Dec 17:00 (Europe/Vienna). Please send free time only, no event details.", at: at(20) },
+        free("u-jonas", 21, [span(23, "08:00", "09:00"), span(24, "12:00", "13:30")]),
+        free("u-mara", 21, [span(22, "09:00", "10:00"), span(24, "13:00", "15:00"), { ...span(24, "16:00", "17:30"), preferred: false }]),
+        { from: MGR, to: ALL, kind: "proposal", text: "Proposal 1: Thu 24 Dec 14:00–14:30 CET. The only time both are free; it is late in Jonas's day, so Mara is asked to confirm it herself.", at: at(23), data: { slot: span(24, "13:00", "13:30") } },
+        yes("u-jonas", 24),
       ],
     },
     {
@@ -277,12 +311,26 @@ export function makeFixtures() {
       slot_end: null,
       participant_ids: ["u-mara", "u-tomasz", "u-aiko"],
       project_id: project.id,
+      organizer_id: "u-mara",
+      duration_minutes: 30,
+      window_start: "2026-12-18T08:00:00Z",
+      window_end: "2026-12-22T23:00:00Z",
+      created_at: at(30),
       mode: "channel",
       channel_id: "c-golive",
       duration_minutes: 20,
       window_start: "2026-12-18T08:00:00Z",
       window_end: "2026-12-21T16:00:00Z",
-      log: [],
+      // The manager is waiting for remarks: the countdown starts when the sample data loads.
+      discussion: { until: new Date(Date.now() + 45_000).toISOString(), seconds: 45, ready_user_ids: ["u-tomasz"] },
+      log: [
+        { from: MGR, to: ALL, kind: "request", text: goLiveAsk, at: at(30) },
+        goLiveFree[0]!,
+        { from: paOf("u-tomasz"), to: MGR, kind: "note", text: goLiveAway, at: at(32), data: { user_id: "u-tomasz" } },
+        goLiveFree[1]!,
+        goLiveFree[2]!,
+        { from: MGR, to: ALL, kind: "note", text: goLiveWait, at: at(33) },
+      ],
     },
     {
       id: "m-retro",
@@ -292,18 +340,28 @@ export function makeFixtures() {
       slot_end: "2026-12-19T14:45:00Z",
       participant_ids: ["u-mara", "u-tomasz", "u-aiko", "u-jonas"],
       project_id: project.id,
+      organizer_id: "u-mara",
+      duration_minutes: 45,
+      window_start: "2026-12-18T08:00:00Z",
+      window_end: "2026-12-19T23:00:00Z",
+      created_at: at(-300),
       mode: "brokered",
       channel_id: null,
+      summary: "\"Sprint 3 retro\" (45 min) is scheduled for Sat 19 Dec 15:00–15:45 CET with all four. Tomasz's dot was not connected, so the workspace calendar answered for him.",
       log: [
-        { from: "manager", to: "pa:u-aiko", text: "45 min on Fri 19 Dec, afternoon?", at: at(-300) },
-        { from: "pa:u-aiko", to: "manager", text: "Free: Fri 19 14:00 to 16:00.", at: at(-299) },
-        { from: "manager", to: "pa:u-tomasz", text: "45 min on Fri 19 Dec, afternoon?", at: at(-300) },
-        { from: "pa:u-tomasz", to: "manager", text: "Free: Fri 19 13:00 to 15:00.", at: at(-298) },
-        { from: "manager", to: "pa:u-mara", text: "45 min on Fri 19 Dec, afternoon?", at: at(-300) },
-        { from: "pa:u-mara", to: "manager", text: "Free: Fri 19 14:00 to 17:00.", at: at(-298) },
-        { from: "manager", to: "pa:u-jonas", text: "45 min on Fri 19 Dec, afternoon?", at: at(-300) },
-        { from: "pa:u-jonas", to: "manager", text: "Free: Fri 19 12:00 to 15:00.", at: at(-297) },
-        { from: "manager", to: "all", text: "Booked Fri 19 14:00 to 14:45 for everyone.", at: at(-290) },
+        { from: MGR, to: ALL, kind: "request", text: "Mara Lindqvist needs \"Sprint 3 retro\" (45 min) with Mara Lindqvist, Tomasz Wierzbicki, Aiko Brandt, Jonas Feld, between Fri 18 Dec 09:00 and Sat 19 Dec 23:00 (Europe/Vienna). Please send free time only, no event details.", at: at(-300) },
+        free("u-aiko", -299, [span(19, "14:00", "16:00")]),
+        { from: paOf("u-tomasz"), to: MGR, kind: "note", text: "Tomasz Wierzbicki has no dot connected yet, so the workspace calendar answers for Tomasz Wierzbicki.", at: at(-299), data: { user_id: "u-tomasz" } },
+        free("u-tomasz", -298, [span(19, "13:00", "15:00")]),
+        free("u-mara", -298, [span(18, "13:00", "14:00"), span(19, "14:00", "17:00")]),
+        free("u-jonas", -297, [span(19, "12:00", "15:00")]),
+        { from: MGR, to: ALL, kind: "proposal", text: "Proposal 1: Sat 19 Dec 15:00–15:45 CET. The one stretch all four have free.", at: at(-295), data: { slot: span(19, "14:00", "14:45") } },
+        yes("u-aiko", -294),
+        yes("u-tomasz", -294),
+        yes("u-jonas", -294),
+        yes("u-mara", -293),
+        { from: MGR, to: ALL, kind: "confirm", text: "Confirmed: \"Sprint 3 retro\" on Sat 19 Dec 15:00–15:45 CET. It is in every calendar.", at: at(-292), data: { slot: span(19, "14:00", "14:45") } },
+        { from: MGR, to: "Project manager", kind: "summary", text: "\"Sprint 3 retro\" (45 min) is scheduled for Sat 19 Dec 15:00–15:45 CET with all four. Tomasz's dot was not connected, so the workspace calendar answered for him.", at: at(-291) },
       ],
     },
   ];
@@ -311,19 +369,40 @@ export function makeFixtures() {
   const channels: Channel[] = [
     {
       id: "c-golive",
-      title: "Payments go-live check",
-      topic: "Find 20 minutes this week to sign off Stripe live keys before Monday.",
+      title: "Scheduling: Payments go-live check",
+      topic: "Find a time for \"Payments go-live check\".",
       status: "open",
       participant_ids: ["u-mara", "u-tomasz", "u-aiko"],
       project_id: project.id,
+      meeting_id: "m-standup",
+      created_at: at(30),
       messages: [
-        { id: "cm1", from_kind: "manager", from_user_id: null, text: "We need 20 minutes before Monday with Mara, Tomasz and Aiko. PAs, what can you offer?", at: at(30) },
-        { id: "cm2", from_kind: "pa", from_user_id: "u-mara", text: "Mara is free Fri 10:00 to 12:00 and Mon 08:30 to 09:00.", at: at(31) },
-        { id: "cm3", from_kind: "pa", from_user_id: "u-aiko", text: "Aiko is free Fri 09:00 to 11:00 (London time, so 10:00 to 12:00 Vienna).", at: at(31) },
-        { id: "cm4", from_kind: "pa", from_user_id: "u-tomasz", text: "Tomasz has nothing free on Friday. Monday 08:00 to 10:00 works.", at: at(32) },
-        { id: "cm5", from_kind: "manager", from_user_id: null, text: "Overlap: Mon 08:30 to 09:00 Vienna. Aiko, that is 07:30 in London, outside working hours. Can Aiko make an exception?", at: at(33) },
-        { id: "cm6", from_kind: "human", from_user_id: "u-tomasz", text: "I can move my Friday dentist slot if that helps, 11:00 to 11:20 would work.", at: at(35) },
-        { id: "cm7", from_kind: "pa", from_user_id: "u-aiko", text: "Fri 11:00 to 11:20 Vienna is inside Aiko's free window.", at: at(36) },
+        { id: "cm1", from_kind: "manager", from_user_id: null, text: goLiveAsk, at: at(30) },
+        { id: "cm2", from_kind: "pa", from_user_id: "u-mara", text: `${goLiveFree[0]!.text} Mara Lindqvist works 09:00–17:00 Europe/Vienna.`, at: at(31) },
+        { id: "cm3", from_kind: "pa", from_user_id: "u-tomasz", text: goLiveAway, at: at(32) },
+        { id: "cm4", from_kind: "pa", from_user_id: "u-tomasz", text: `${goLiveFree[1]!.text} Tomasz Wierzbicki works 09:00–17:00 Europe/Vienna.`, at: at(32) },
+        { id: "cm5", from_kind: "pa", from_user_id: "u-aiko", text: `${goLiveFree[2]!.text} Aiko Brandt works 09:00–17:00 Europe/London.`, at: at(32) },
+        { id: "cm6", from_kind: "manager", from_user_id: null, text: goLiveWait, at: at(33) },
+        { id: "cm7", from_kind: "human", from_user_id: "u-tomasz", text: "Monday morning before the deploy would suit me best.", at: at(35) },
+      ],
+    },
+    {
+      id: "c-pricing",
+      title: "Peak pricing rollout",
+      topic: "Agree which week the peak pricing endpoint goes live.",
+      status: "open",
+      participant_ids: ["u-mara", "u-tomasz", "u-jonas"],
+      project_id: project.id,
+      meeting_id: null,
+      created_at: at(-120),
+      messages: [
+        { id: "cp1", from_kind: "manager", from_user_id: null, text: "Goal: Agree which week the peak pricing endpoint goes live. In this room: Mara Lindqvist, Tomasz Wierzbicki, Jonas Feld and their PAs. PAs speak for their owners and share free time and preferences only, never what is in a calendar. I will call the decision and close the channel once it is settled.", at: at(-120) },
+        { id: "cp2", from_kind: "human", from_user_id: "u-jonas", text: "The client would like it before their January campaign. Can we walk through it on Monday?", at: at(-118) },
+        { id: "cp3", from_kind: "manager", from_user_id: null, text: "Checking Monday 21 Dec for a 30-minute walkthrough. PAs, please post free time.", at: at(-118) },
+        { id: "cp4", from_kind: "pa", from_user_id: "u-mara", text: "Mara Lindqvist is free: Mon 21 Dec 09:00–10:30 CET; Mon 21 Dec 13:00–15:00 CET.", at: at(-117) },
+        { id: "cp5", from_kind: "pa", from_user_id: "u-tomasz", text: "Tomasz Wierzbicki is free: Mon 21 Dec 09:00–12:00 CET.", at: at(-117) },
+        { id: "cp6", from_kind: "pa", from_user_id: "u-jonas", text: "Jonas Feld is free: Mon 21 Dec 08:00–10:00 CET; Mon 21 Dec 14:00–16:00 CET.", at: at(-117) },
+        { id: "cp7", from_kind: "manager", from_user_id: null, text: "Everyone is free for 30 min at: Mon 21 Dec 09:00–09:30 CET; Mon 21 Dec 09:30–10:00 CET.", at: at(-116) },
       ],
     },
   ];

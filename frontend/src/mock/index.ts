@@ -101,6 +101,8 @@ const LINES: Record<string, string[]> = {
 function startSimulator() {
   if (simStarted) return;
   simStarted = true;
+  // The sample room meeting that is waiting for remarks proposes when its countdown ends.
+  for (const mt of getDb().meetings) if (mt.discussion) setTimeout(() => proposeInRoom(mt), Math.max(0, Date.parse(mt.discussion.until) - Date.now()));
   let tick = 0;
   setInterval(() => {
     const d = getDb();
@@ -384,6 +386,11 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
   if (path === "/api/pa/meetings" && method === "GET") return out(d.meetings);
   if (path === "/api/pa/meetings" && method === "POST") return out(requestMeeting(b));
   if ((r = m(/^\/api\/pa\/meetings\/([^/]+)$/))) return out(d.meetings.find((x) => x.id === r![1]) ?? notFound(path));
+  if ((r = m(/^\/api\/pa\/meetings\/([^/]+)\/go-ahead$/))) {
+    const mt = d.meetings.find((x) => x.id === r![1]) ?? notFound(path);
+    if (mt.discussion) proposeInRoom(mt);
+    return out(mt);
+  }
   if (path === "/api/pa/chat") {
     await delay(700);
     const msg = String(b.message ?? "").toLowerCase();
@@ -416,7 +423,12 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
     const msg: ChannelMessage = { id: nid("cm"), from_kind: "human", from_user_id: me, text: String(b.text), at: now(), channel_id: c.id };
     (c.messages ??= []).push(msg);
     emit("channel.message", msg);
-    setTimeout(() => managerSays(c, "Noted. Re-checking the overlap with that in mind."), 1400);
+    const waiting = d.meetings.find((x) => x.channel_id === c.id && x.discussion);
+    if (waiting?.discussion) {
+      // As on the backend: speaking marks you as heard; the manager answers with its proposal.
+      waiting.discussion = { ...waiting.discussion, ready_user_ids: [...new Set([...waiting.discussion.ready_user_ids, me])] };
+      emit("meeting.updated", waiting);
+    } else if (c.status === "open") setTimeout(() => managerSays(c, "Noted. I will keep that in mind."), 1400);
     return out(msg);
   }
 
@@ -497,8 +509,13 @@ function onAnswer(dec: Decision) {
   if (dec.kind === "meeting_confirm") {
     const mt = d.meetings.find((x) => x.id === dec.context.meeting_id);
     if (mt) {
-      mt.status = dec.answer === "confirm" ? "scheduled" : "failed";
-      mt.log.push({ from: `pa:${dec.user_id}`, to: "manager", text: dec.answer === "confirm" ? "Confirmed." : "Declined.", at: now() });
+      const ok = dec.answer === "confirm";
+      const who = d.users.find((u) => u.id === dec.user_id)?.name ?? "Someone";
+      mt.status = ok ? "scheduled" : "failed";
+      mt.log.push({ from: `${who}'s PA`, to: MANAGER, kind: "reply", text: ok ? `${who} confirmed personally.` : `${who} declined this slot.`, at: now(), data: { user_id: dec.user_id, accepted: ok, decided_by: "human" } });
+      if (ok && mt.slot_start && mt.slot_end)
+        mt.log.push({ from: MANAGER, to: "All PAs", kind: "confirm", text: `Confirmed: "${mt.title}". It is in every calendar.`, at: now(), data: { slot: { start: mt.slot_start, end: mt.slot_end } } });
+      if (!ok) mt.slot_start = mt.slot_end = null;
       emit("meeting.updated", mt);
     }
   }
@@ -540,10 +557,15 @@ function deploy(taskId: string, userId: string): Run {
   return run;
 }
 
+// A believable negotiation in the backend's own log shape: request, free time per PA, proposal, answers, booking.
+const MANAGER = "Temporary manager";
+
 function requestMeeting(b: Record<string, unknown>): Meeting {
   const d = getDb();
   const ids = (b.participant_ids as string[]) ?? [];
   const mode = (b.mode as Meeting["mode"]) ?? "brokered";
+  const minutes = Number(b.duration_minutes ?? 30);
+  const name = (uid: string) => d.users.find((u) => u.id === uid)?.name ?? "Someone";
   const mt: Meeting = {
     id: nid("m"),
     title: String(b.title),
@@ -552,6 +574,11 @@ function requestMeeting(b: Record<string, unknown>): Meeting {
     slot_end: null,
     participant_ids: ids,
     project_id: (b.project_id as string) ?? null,
+    organizer_id: getToken()?.startsWith("mock:") ? getToken()!.slice(5) : "u-mara",
+    duration_minutes: minutes,
+    window_start: String(b.window_start ?? now()),
+    window_end: String(b.window_end ?? now()),
+    created_at: now(),
     mode,
     channel_id: null,
     log: [],
@@ -560,24 +587,104 @@ function requestMeeting(b: Record<string, unknown>): Meeting {
     window_start: b.window_start as string | undefined,
     window_end: b.window_end as string | undefined,
   };
+  let room: Channel | null = null;
   if (mode === "channel") {
-    const c: Channel = { id: nid("c"), title: mt.title, topic: `Find ${b.duration_minutes} minutes for “${mt.title}”.`, status: "open", participant_ids: ids, project_id: mt.project_id ?? null, messages: [] };
-    d.channels.unshift(c);
-    mt.channel_id = c.id;
-    emit("channel.updated", c);
-    managerSays(c, `Looking for ${b.duration_minutes} minutes for “${mt.title}”. PAs, please share free slots.`);
-  } else {
-    ids.forEach((uid, i) => {
-      setTimeout(() => {
-        mt.log.push({ from: "manager", to: `pa:${uid}`, text: `Need ${b.duration_minutes} min in the requested window. Which slots are free?`, at: now() });
-        emit("meeting.updated", mt);
-      }, 600 + i * 300);
-      setTimeout(() => {
-        mt.log.push({ from: `pa:${uid}`, to: "manager", text: "Free: Mon 10:00 to 11:30, Tue 14:00 to 15:00.", at: now() });
-        emit("meeting.updated", mt);
-      }, 1800 + i * 500);
-    });
+    room = { id: nid("c"), title: `Scheduling: ${mt.title}`, topic: `Find a time for "${mt.title}".`, status: "open", participant_ids: ids, project_id: mt.project_id ?? null, meeting_id: mt.id, created_at: now(), messages: [] };
+    d.channels.unshift(room);
+    mt.channel_id = room.id;
+    emit("channel.updated", room);
   }
+  // Free time on the first two days of the window, a little different per person.
+  const day0 = new Date(mt.window_start!).setUTCHours(0, 0, 0, 0) + (new Date(mt.window_start!).getUTCHours() >= 12 ? 86_400_000 : 0);
+  const at = (day: number, hour: number, minute = 0) => new Date(day0 + day * 86_400_000 + hour * 3_600_000 + minute * 60_000).toISOString();
+  const say = (entry: Meeting["log"][number], speaker?: string, extra = "") => {
+    mt.log = [...mt.log, entry];
+    emit("meeting.updated", mt);
+    if (room && (speaker || entry.from === MANAGER)) {
+      const msg: ChannelMessage = { id: nid("cm"), from_kind: speaker ? "pa" : "manager", from_user_id: speaker ?? null, text: entry.text + extra, at: entry.at, channel_id: room.id };
+      (room.messages ??= []).push(msg);
+      emit("channel.message", msg);
+    }
+  };
+  setTimeout(() => {
+    say({ from: MANAGER, to: "All PAs", kind: "request", text: `${name(mt.organizer_id!)} needs "${mt.title}" (${minutes} min) with ${ids.map(name).join(", ")}. Please send free time only, no event details.`, at: now() });
+  }, 400);
+  ids.forEach((uid, i) => {
+    setTimeout(() => {
+      const slots = [
+        { start: at(0, 13 + (i % 2)), end: at(0, 16), preferred: true },
+        { start: at(1, 8), end: at(1, 10 + (i % 3)), preferred: true },
+        { start: at(1, 16), end: at(1, 18), preferred: false },
+      ];
+      say({ from: `${name(uid)}'s PA`, to: MANAGER, kind: "availability", text: `${name(uid)} is free: ${slots.length} windows.`, at: now(), data: { user_id: uid, slots } }, uid);
+    }, 1200 + i * 500);
+  });
+  const propose = () => {
+    const slot = { start: at(0, 14), end: at(0, 14, minutes) };
+    mt.status = "confirming";
+    mt.slot_start = slot.start;
+    mt.slot_end = slot.end;
+    say({ from: MANAGER, to: "All PAs", kind: "proposal", text: "Proposal 1: the earliest time that works for everyone.", at: now(), data: { slot } });
+    ids.forEach((uid, i) =>
+      setTimeout(() => say({ from: `${name(uid)}'s PA`, to: MANAGER, kind: "reply", text: `Works for ${name(uid)}.`, at: now(), data: { user_id: uid, accepted: true, decided_by: "pa" } }, uid), 700 + i * 400),
+    );
+    setTimeout(() => {
+      mt.status = "scheduled";
+      mt.summary = `"${mt.title}" (${minutes} min) is scheduled. All ${ids.length} PAs accepted the first proposal.`;
+      say({ from: MANAGER, to: "All PAs", kind: "confirm", text: `Confirmed: "${mt.title}". It is in every calendar.`, at: now(), data: { slot } });
+      say({ from: MANAGER, to: "Project manager", kind: "summary", text: mt.summary, at: now() });
+      if (room) {
+        room.status = "resolved";
+        room.summary = mt.summary;
+        emit("channel.updated", room);
+      }
+    }, 1200 + ids.length * 400);
+  };
+  const afterFreeTime = 1600 + ids.length * 500;
+  if (room) {
+    // Room mode waits for the people before proposing, like the backend.
+    setTimeout(() => {
+      say({ from: MANAGER, to: "All PAs", kind: "note", text: "Everyone's free time is in. If you have a preference, say it here: I will propose in 20 seconds, or sooner once everyone has spoken.", at: now() });
+      mt.discussion = { until: new Date(Date.now() + 20_000).toISOString(), seconds: 20, ready_user_ids: [] };
+      emit("meeting.updated", mt);
+      roomWindows.set(mt.id, propose);
+      setTimeout(() => proposeInRoom(mt), 20_000);
+    }, afterFreeTime);
+  } else setTimeout(propose, afterFreeTime);
   d.meetings.unshift(mt);
   return mt;
+}
+
+// Room-mode meetings waiting for remarks -> what to do when the wait ends ("Propose now" or the timer).
+const roomWindows = new Map<string, () => void>();
+
+function proposeInRoom(mt: Meeting) {
+  if (!mt.discussion) return;
+  mt.discussion = null;
+  const next = roomWindows.get(mt.id);
+  roomWindows.delete(mt.id);
+  if (next) return next();
+  // The sample meeting that is already waiting when the page loads.
+  const d = getDb();
+  const room = d.channels.find((c) => c.id === mt.channel_id);
+  const slot = { start: "2026-12-21T08:00:00Z", end: "2026-12-21T08:30:00Z" };
+  const post = (text: string, kind: string, data?: Meeting["log"][number]["data"]) => {
+    mt.log = [...mt.log, { from: MANAGER, to: "All PAs", kind, text, at: now(), data }];
+    emit("meeting.updated", mt);
+    if (room) managerSays(room, text);
+  };
+  mt.status = "confirming";
+  mt.slot_start = slot.start;
+  mt.slot_end = slot.end;
+  post("Proposal 1: Mon 21 Dec 09:00–09:30 CET. Monday morning, before the deploy, as Tomasz asked.", "proposal", { slot });
+  setTimeout(() => {
+    mt.status = "scheduled";
+    mt.summary = "\"Payments go-live check\" is scheduled for Mon 21 Dec 09:00–09:30 CET. Tomasz asked for Monday morning.";
+    post("Confirmed: \"Payments go-live check\" on Mon 21 Dec 09:00–09:30 CET. It is in every calendar.", "confirm", { slot });
+    if (room) {
+      room.status = "resolved";
+      room.summary = mt.summary;
+      emit("channel.updated", room);
+    }
+  }, 1500);
 }
