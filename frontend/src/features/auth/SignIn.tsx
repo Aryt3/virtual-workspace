@@ -20,6 +20,8 @@ export function SignInPage() {
     onSuccess: (r) => signIn(r),
   });
   const config = useQuery({ queryKey: keys.authConfig, queryFn: api.authConfig, retry: false });
+  const [tried, setTried] = useState(false);
+  const missing = { username: tried && !username.trim() ? "Enter your username." : null, password: tried && !password ? "Enter your password." : null };
 
   return (
     <AuthLayout
@@ -36,16 +38,20 @@ export function SignInPage() {
     >
       <form
         className="grid gap-4"
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
+          setTried(true);
+          if (!username.trim()) return document.getElementById("username")?.focus();
+          if (!password) return document.getElementById("password")?.focus();
           login.mutate();
         }}
       >
-        <Field label="Username" htmlFor="username">
-          <Input id="username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" autoFocus required />
+        <Field label="Username" htmlFor="username" error={missing.username}>
+          <Input id="username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" autoFocus aria-invalid={!!missing.username} />
         </Field>
-        <Field label="Password" htmlFor="password">
-          <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+        <Field label="Password" htmlFor="password" error={missing.password}>
+          <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" aria-invalid={!!missing.password} />
         </Field>
         {login.isError && (
           <p role="alert" className="type-small text-destructive">

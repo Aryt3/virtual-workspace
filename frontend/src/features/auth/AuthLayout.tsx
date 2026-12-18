@@ -19,14 +19,21 @@ export function AuthLayout({ title, description, children, footer, wide }: { tit
   );
 }
 
-export function Field({ label, htmlFor, hint, children }: { label: string; htmlFor?: string; hint?: ReactNode; children: ReactNode }) {
+/** A labelled field. An `error` takes the hint's place, in the product's own style: no browser bubbles. */
+export function Field({ label, htmlFor, hint, error, children }: { label: string; htmlFor?: string; hint?: ReactNode; error?: string | null; children: ReactNode }) {
   return (
     <div className="grid gap-1.5">
       <label htmlFor={htmlFor} className="text-13 font-medium">
         {label}
       </label>
       {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {error ? (
+        <p role="alert" id={htmlFor && `${htmlFor}-error`} className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : (
+        hint && <p className="text-xs text-muted-foreground">{hint}</p>
+      )}
     </div>
   );
 }
