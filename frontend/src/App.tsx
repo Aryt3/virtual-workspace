@@ -8,6 +8,7 @@ import { BoardPage } from "@/features/board";
 import { CalendarPage } from "@/features/calendar";
 import { KitPage } from "@/features/dev";
 import { HomePage } from "@/features/home";
+import { MeetingsPage } from "@/features/meetings";
 import { SharedTaskPage } from "@/features/shared";
 import { TaskPage } from "@/features/task";
 import { TeamPage } from "@/features/team";
@@ -64,6 +65,7 @@ function Gate() {
           <Route path="board" element={<BoardPage />} />
           <Route path="tasks/:taskId" element={<TaskPage />} />
           <Route path="agents" element={<AgentsPage />} />
+          <Route path="meetings" element={<MeetingsPage />} />
           <Route path="team" element={<TeamPage />} />
           <Route path="dev/kit" element={<KitPage />} />
           {/* Signed in while on a signed-out page: go back to where the user was heading. */}

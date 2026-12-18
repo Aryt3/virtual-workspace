@@ -1,11 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { api, isMissing } from "../api/client";
-import { keys, useUserMap, useUsers } from "../api/hooks";
-import type { Channel, ChannelMessage, ID, Meeting, MeetingLogEntry, MeetingMode, User } from "../api/types";
-import { Avatar, clock, Empty, firstName, QueryState, scrollToEnd, slot, Status, timeAgo } from "../components/ui";
-import { useLive } from "../live/useLive";
-import { useCurrentProject, useMe } from "../session";
+import { useSearchParams } from "react-router-dom";
+import { api, isMissing } from "@/api/client";
+import { keys, useUserMap, useUsers } from "@/api/hooks";
+import type { Channel, ChannelMessage, ID, Meeting, MeetingLogEntry, MeetingMode, User } from "@/api/types";
+import { Avatar, clock, Empty, firstName, QueryState, scrollToEnd, slot, Status, timeAgo } from "@/legacy/ui";
+import { useLive } from "@/live/useLive";
+import { PageActions } from "@/components/app";
+import { Button } from "@/components/ui/button";
+import { LegacyPage } from "@/legacy/LegacyPage";
+import { useCurrentProject, useMe } from "@/session";
 
 type Selection = { kind: "meeting"; id: ID } | { kind: "channel"; id: ID } | null;
 
@@ -16,7 +20,13 @@ export function MeetingsPage() {
   const pid = project?.id;
   const meetings = useQuery({ queryKey: keys.meetings(pid), queryFn: () => api.meetings(pid) });
   const channels = useQuery({ queryKey: keys.channels(me.id), queryFn: () => api.channels({ user_id: me.id }) });
-  const [sel, setSel] = useState<Selection>(null);
+  // /meetings?meeting=<id> opens that meeting (links from the inbox, toasts and the PA chat).
+  const [params] = useSearchParams();
+  const linkedId = params.get("meeting");
+  const [sel, setSel] = useState<Selection>(linkedId ? { kind: "meeting", id: linkedId } : null);
+  useEffect(() => {
+    if (linkedId) setSel({ kind: "meeting", id: linkedId });
+  }, [linkedId]);
   const [formOpen, setFormOpen] = useState(false);
 
   useLive([`user:${me.id}`, pid && `project:${pid}`], (e) => {
@@ -49,17 +59,16 @@ export function MeetingsPage() {
   const rooms = (channels.data ?? []).filter((c) => !linked.has(c.id));
   const current = sel ?? (mList[0] ? { kind: "meeting" as const, id: mList[0].id } : rooms[0] ? { kind: "channel" as const, id: rooms[0].id } : null);
 
+  // Ported from the old UI as is; phase two rebuilds this screen on the design system.
   return (
+    <LegacyPage>
     <div className="meetings">
+      <PageActions>
+        <Button onClick={() => setFormOpen((o) => !o)} aria-expanded={formOpen}>
+          {formOpen ? "Close form" : "Request a meeting"}
+        </Button>
+      </PageActions>
       <div className="meet-list">
-        <div className="page-head compact">
-          <h1>Meetings</h1>
-          <div className="page-actions">
-            <button className="btn btn-primary" onClick={() => setFormOpen((o) => !o)} aria-expanded={formOpen}>
-              {formOpen ? "Close form" : "Request a meeting"}
-            </button>
-          </div>
-        </div>
         {formOpen && (
           <MeetingForm
             projectId={pid}
@@ -72,7 +81,7 @@ export function MeetingsPage() {
           />
         )}
         {meetings.isError ? (
-          <QueryState error={meetings.error} module="pa" what="meetings" />
+          <QueryState error={meetings.error} what="meetings" />
         ) : (
           <ul className="meet-items">
             {mList.map((m) => (
@@ -130,10 +139,10 @@ export function MeetingsPage() {
       </div>
 
       <div className="meet-side">
-        <PaChat projectId={pid} />
         <ManagerMemory projectId={pid} />
       </div>
     </div>
+    </LegacyPage>
   );
 }
 
@@ -416,7 +425,7 @@ function ChannelView({ channelId, embedded }: { channelId: ID; embedded?: boolea
   }, [count]);
 
   if (ch.isLoading || ch.isError || !ch.data)
-    return <QueryState error={ch.error} loading={ch.isLoading} module="pa" what="PA rooms" />;
+    return <QueryState error={ch.error} loading={ch.isLoading} what="PA rooms" />;
   const c = ch.data;
   const messages = c.messages ?? [];
   return (
@@ -507,70 +516,7 @@ function RoomMessage({ m, prev, users, meId }: { m: ChannelMessage; prev?: Chann
   );
 }
 
-// ---- my PA + manager memory ---------------------------------------------------------
-
-function PaChat({ projectId }: { projectId?: ID }) {
-  const me = useMe();
-  const qc = useQueryClient();
-  const [text, setText] = useState("");
-  const [log, setLog] = useState<{ who: "me" | "pa"; text: string }[]>([]);
-  const end = useRef<HTMLDivElement>(null);
-  const send = useMutation({
-    mutationFn: (msg: string) => api.paChat(msg, projectId),
-    onMutate: (msg) => setLog((l) => [...l, { who: "me", text: msg }]),
-    onSuccess: (r) => {
-      setLog((l) => [...l, { who: "pa", text: r.reply }]);
-      // The PA may have started meetings; their live events arrive too, this just makes sure the list has them.
-      if (r.meeting_ids?.length) {
-        qc.invalidateQueries({ queryKey: keys.meetings(projectId) });
-        qc.invalidateQueries({ queryKey: keys.channels(me.id) });
-      }
-    },
-  });
-  useEffect(() => {
-    scrollToEnd(end.current);
-  }, [log.length]);
-  const unavailable = send.isError && isMissing(send.error);
-  return (
-    <section className="panel pa-chat">
-      <div className="panel-head">
-        <Avatar user={me} size={22} pa />
-        <h2>My PA</h2>
-        <span className="muted">{me.pa_kind}</span>
-      </div>
-      <ol className="pa-log">
-        {log.length === 0 && <li className="muted">Ask about your free time, or ask it to set up a meeting.</li>}
-        {log.map((l, i) => (
-          <li key={i} className={`pa-${l.who}`}>
-            {l.text}
-          </li>
-        ))}
-        {send.isPending && <li className="pa-pa pa-typing">Thinking…</li>}
-        <div ref={end} />
-      </ol>
-      {unavailable ? (
-        <p className="muted">Your PA isn't available on this backend (pa module not running).</p>
-      ) : (
-        send.isError && <p className="error">{(send.error as Error).message}</p>
-      )}
-      <form
-        className="composer"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (text.trim()) {
-            send.mutate(text.trim());
-            setText("");
-          }
-        }}
-      >
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="When am I free tomorrow?" aria-label="Message your PA" />
-        <button className="btn" disabled={!text.trim() || send.isPending}>
-          Send
-        </button>
-      </form>
-    </section>
-  );
-}
+// ---- manager memory (the PA chat moved to the shell: shell/PaChatSheet.tsx) ---------------------------------------------------------
 
 function ManagerMemory({ projectId }: { projectId?: ID }) {
   const mem = useQuery({ queryKey: keys.memory(projectId ?? ""), queryFn: () => api.memory(projectId!), enabled: !!projectId });
@@ -583,7 +529,7 @@ function ManagerMemory({ projectId }: { projectId?: ID }) {
       {!projectId ? (
         <p className="muted">Pick a project to see its manager's memory.</p>
       ) : mem.isError ? (
-        <p className="muted">{isMissing(mem.error) ? "Memory isn't available on this backend." : (mem.error as Error).message}</p>
+        <p className="muted">{isMissing(mem.error) ? "Nothing yet." : (mem.error as Error).message}</p>
       ) : (
         <ul className="memory-list">
           {(mem.data ?? []).map((m) => (
