@@ -152,6 +152,8 @@ export interface Run {
   error?: string | null; // why a failed run failed
   updated_at?: ISODate;
   finished_at?: ISODate | null;
+  /** The run's container is still up: its preview answers and, when finished, the lead can still be messaged. */
+  preview_live?: boolean;
   /** How many agents the run has, and how many per status. A paused agent is counted under `paused`. */
   agent_count?: number;
   agent_counts?: Record<string, number>;

@@ -62,9 +62,13 @@ class ExecutionShare(Base):
 async def run_dicts(session: AsyncSession, runs: Sequence[ExecutionRun]) -> list[dict]:
     """The JSON shape of runs: the row plus how many agents each has, in total and per status.
 
-    A run's agents are the container agents that carry its id in `meta.run_id`. Agents reported from outside
-    belong to the task, not to one run, so they count for the task's newest run. A paused agent (`waiting`
-    with activity "Paused") is counted as `paused`, the way every screen shows it.
+    A run's agents carry its id in `meta.run_id`: the container agents, and agents reported from outside
+    that joined the run. An outside agent that joined no run belongs to the task and counts for the task's
+    newest run. A paused agent (`waiting` with activity "Paused") is counted as `paused`, the way every
+    screen shows it.
+
+    `preview_live` says whether the run's container is still up: the preview still answers and, on a finished
+    run, the lead can still be messaged. It stands in for `container_id`, which a share link must not see.
     """
     if not runs:
         return []
@@ -87,7 +91,12 @@ async def run_dicts(session: AsyncSession, runs: Sequence[ExecutionRun]) -> list
             paused = status == "waiting" and (meta or {}).get("activity") == "Paused"
             counts[run_id]["paused" if paused else status] += 1
     return [
-        {**to_dict(run), "agent_count": sum(counts[run.id].values()), "agent_counts": dict(counts[run.id])}
+        {
+            **to_dict(run),
+            "preview_live": bool(run.container_id),
+            "agent_count": sum(counts[run.id].values()),
+            "agent_counts": dict(counts[run.id]),
+        }
         for run in runs
     ]
 

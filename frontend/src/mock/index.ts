@@ -39,7 +39,8 @@ function runOut(run: Run): Run {
     const s = n.status === "waiting" && n.meta?.activity === "Paused" ? "paused" : n.status;
     counts[s] = (counts[s] ?? 0) + 1;
   }
-  return { ...run, agent_count: nodes.length, agent_counts: counts };
+  const live = !!run.preview_url && run.status !== "stopped";
+  return { ...run, preview_live: live, agent_count: nodes.length, agent_counts: counts };
 }
 
 function emit(type: LiveEvent["type"], data: unknown, broadcast = true) {

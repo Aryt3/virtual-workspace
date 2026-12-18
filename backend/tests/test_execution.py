@@ -192,6 +192,7 @@ async def test_tree_of_agents_runs_to_review(client, env):
 
     run = await env.deploy()
     assert run["status"] == "starting" and run["task_id"] == env.task_id and run["user_id"] == env.user_id
+    assert run["preview_live"] is False  # no container yet
     assert run["root_node_id"]
     assert (await env.task())["status"] == "in_progress"
 
@@ -684,6 +685,12 @@ async def test_share_link_is_read_only_and_needs_no_auth(client, env):
     shared = (await client.get(f"/api/shared/{token}")).json()  # no X-User-Id
     assert shared["task"]["id"] == env.task_id and shared["task"]["status"] == "review"
     assert shared["run"]["id"] == run["id"] and "container_id" not in shared["run"]
+    # A finished run keeps its container until it is shut down; both views say so without naming it.
+    assert shared["run"]["preview_live"] is True
+    assert (await client.get(f"/api/runs/{run['id']}")).json()["preview_live"] is True
+    stopped = (await client.post(f"/api/runs/{run['id']}/stop", headers=env.headers)).json()
+    assert stopped["preview_live"] is False and stopped["status"] == "done"
+    assert (await client.get(f"/api/shared/{token}")).json()["run"]["preview_live"] is False
     assert [(n["name"], n["depth"]) for n in shared["nodes"]] == [("Lead", 0)]
     assert (await client.get("/api/shared/wrong")).status_code == 404
     assert (await client.post(f"/api/shared/{token}")).status_code == 405

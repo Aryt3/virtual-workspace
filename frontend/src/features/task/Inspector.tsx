@@ -54,8 +54,7 @@ export function canMessage(run: Run | null): run is Run {
 
 /** A finished run keeps its container (and its preview) until it is shut down. */
 export function hasContainer(run: Run): boolean {
-  const container = (run as Run & { container_id?: string | null }).container_id;
-  return container === undefined ? !!run.preview_url : !!container;
+  return run.preview_live ?? !!run.preview_url;
 }
 
 export function Inspector(props: InspectorProps) {
