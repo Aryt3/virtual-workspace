@@ -41,6 +41,8 @@ export interface InspectorProps {
   decisions: Decision[];
   /** A share link: no composer, no answers. */
   readOnly?: boolean;
+  /** The signed-in user, to tell "waiting on you" from "waiting on Mara". */
+  viewerId?: ID;
 }
 
 /** Can the lead still take a message? An active run, or a finished one whose container is still up. */
@@ -289,12 +291,15 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 // ---- one agent ---------------------------------------------------------------------------------------
 
-function AgentDetail({ agent, tree, log, people, decisions, onSelect, readOnly }: InspectorProps & { agent: AgentNode }) {
+function AgentDetail({ agent, tree, log, people, decisions, onSelect, readOnly, viewerId }: InspectorProps & { agent: AgentNode }) {
   const status = nodeStatus(agent);
   const path = ancestry(tree, agent.id).slice(0, -1);
   const children = (tree.children.get(agent.id) ?? []).map((id) => tree.byId.get(id)!);
-  const decision = decisions.find((d) => d.context.node_id === agent.id);
-  const owner = agent.owner_user_id ? people.get(agent.owner_user_id) : undefined;
+  // A waiting agent names its question and who was asked (`meta.decision_id`, `meta.asked_user_id`).
+  const decisionId = typeof agent.meta?.decision_id === "string" ? agent.meta.decision_id : null;
+  const askedId = typeof agent.meta?.asked_user_id === "string" ? agent.meta.asked_user_id : agent.owner_user_id;
+  const decision = decisions.find((d) => (decisionId ? d.id === decisionId : d.context.node_id === agent.id));
+  const owner = askedId ? people.get(askedId) : undefined;
   const now = nowLine(agent);
   // The card shows one tidy line; here the agent's own words are kept as written.
   const full = status === "paused" || status === "waiting" || !agent.summary ? now : agent.summary;
@@ -355,6 +360,12 @@ function AgentDetail({ agent, tree, log, people, decisions, onSelect, readOnly }
             </section>
           )}
           {status === "waiting" && !decision && answered && <p className="type-small text-muted-foreground">Answer sent. {agent.name} picks it up in a moment.</p>}
+          {status === "waiting" && !decision && !answered && decisionId && !readOnly && (
+            <section aria-label="Question from this agent" className="grid gap-2 rounded-lg border border-status-attention-border bg-status-attention-subtle p-3">
+              <p className="type-title whitespace-pre-wrap text-status-attention-text">{now}</p>
+              <p className="type-small text-status-attention-text">{owner && owner.id !== viewerId ? `Waiting on ${firstName(owner)}` : "Waiting for an answer"}</p>
+            </section>
+          )}
 
           {agent.goal && (
             <Field label="Goal">

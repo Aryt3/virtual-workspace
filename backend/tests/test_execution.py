@@ -406,10 +406,14 @@ async def test_ask_human_round_trip(client, env):
     (lead,) = await env.tree()
     assert decision["context"] == {"run_id": run["id"], "node_id": lead["id"], "task_id": env.task_id}
     assert lead["status"] == "waiting"
+    # The node says which question it waits on and who was asked, so teammates can see it too.
+    assert lead["meta"]["decision_id"] == decision["id"] and lead["meta"]["asked_user_id"] == env.user_id
 
     res = await client.post(f"/api/decisions/{decision['id']}/answer", json={"answer": "green"})
     assert res.status_code == 200
     await env.wait_status(run["id"], "done")
+    (lead,) = await env.tree()
+    assert "decision_id" not in lead["meta"] and "asked_user_id" not in lead["meta"]
     (result,) = model.calls_for("Lead")[1]["last"]["content"]
     assert result["type"] == "tool_result" and result["content"] == "The human answered: green"
 
@@ -418,7 +422,9 @@ async def test_stop_expires_a_pending_question(client, env):
     env.script(Lead=[use(("ask_human", {"question": "Which?"}))])
     run = await env.deploy()
     await env.wait_status(run["id"], "waiting")
+    assert "decision_id" in (await env.tree())[0]["meta"]
     await client.post(f"/api/runs/{run['id']}/stop", headers=env.headers)
+    assert "decision_id" not in (await env.tree())[0]["meta"]
     assert (await client.get(f"/api/decisions?user_id={env.user_id}&status=pending")).json() == []
     assert (await client.get(f"/api/decisions?user_id={env.user_id}&status=expired")).json()[0][
         "question"

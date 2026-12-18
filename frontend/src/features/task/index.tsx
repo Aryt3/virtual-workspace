@@ -111,7 +111,8 @@ export function ExecutionView({ task, run, nodes: allNodes, log, people, decisio
   // Amber always means "waiting on a person"; say which person when it is not the viewer.
   const needsLabel = (agent: AgentNode) => {
     if (readOnly) return "Needs input";
-    const owner = agent.owner_user_id ? people.get(agent.owner_user_id) : undefined;
+    const askedId = typeof agent.meta?.asked_user_id === "string" ? agent.meta.asked_user_id : agent.owner_user_id;
+    const owner = askedId ? people.get(askedId) : undefined;
     return !owner || owner.id === viewerId ? "Needs you" : `Needs ${owner.name.split(" ")[0]}`;
   };
 
@@ -145,7 +146,7 @@ export function ExecutionView({ task, run, nodes: allNodes, log, people, decisio
       </ResizablePanel>
       <ResizableHandle className="focus-visible:ring-0 hover:bg-border-strong data-[separator=active]:bg-brand" />
       <ResizablePanel defaultSize="35%" minSize={380} maxSize="60%">
-        <Inspector task={task} run={run} tree={tree} log={log} people={people} selected={selected} onSelect={selectAndShow} decisions={decisions} readOnly={readOnly} />
+        <Inspector task={task} run={run} tree={tree} log={log} people={people} selected={selected} onSelect={selectAndShow} decisions={decisions} readOnly={readOnly} viewerId={viewerId} />
       </ResizablePanel>
     </ResizablePanelGroup>
   );

@@ -62,6 +62,7 @@ class Agent:
     summary: str = ""
     activity: str = ""
     reported: bool = False  # has called report_progress; until then the summary mirrors the last tool call
+    asking: dict | None = None  # {decision_id, asked_user_id} while it waits for a human, for the node's meta
     messages: list[dict] = field(default_factory=list)
 
 
@@ -228,7 +229,7 @@ class RunManager:
         for key, value in fields.items():
             setattr(agent, key, value)
         meta = {"run_id": rs.run_id, "depth": agent.depth, "model": agent.model, "activity": agent.activity}
-        await self._upsert(agent.node_id, **fields, meta=meta)
+        await self._upsert(agent.node_id, **fields, meta=meta | (agent.asking or {}))
         if counted != (agent.status, agent.activity == "Paused"):
             await self._update_run(rs, rs.run_id)  # the run dict carries agent counts: tell the lists
 
@@ -701,6 +702,8 @@ class RunManager:
             {"run_id": rs.run_id, "node_id": agent.node_id, "task_id": rs.task_id},
         )
         rs.asking += 1
+        # On the node while it waits, so everyone looking at the tree can see the question and who has it.
+        agent.asking = {"decision_id": decision["id"], "asked_user_id": rs.user_id}
         try:
             await self._node(rs, agent, status="waiting", activity=f"Waiting for an answer: {question}")
             await self._sync_status(rs)
@@ -711,6 +714,7 @@ class RunManager:
                 answer = await decisions.wait_for_answer(decision["id"], timeout=ASK_POLL_SECONDS)
         finally:
             rs.asking -= 1
+            agent.asking = None  # the next write of the node (answered, or stopped) drops it from meta
         await self._node(rs, agent, status="running", activity="Got an answer")
         await self._sync_status(rs)
         return f"The human answered: {answer}"
