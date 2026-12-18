@@ -255,6 +255,14 @@ function partyOf(e: MeetingLogEntry, users: User[]): ID | null {
   return hit?.id ?? null;
 }
 const isManager = (s: string) => /manager/i.test(s);
+/** The temporary manager addresses its requests, proposals and confirmations to "All PAs". */
+const toAllPas = (e: MeetingLogEntry) => isManager(e.from) && /all pas/i.test(e.to);
+const MANAGER_VERB: Record<string, string> = {
+  request: "Manager asks",
+  proposal: "Manager proposes",
+  confirm: "Manager confirms",
+  note: "Manager notes",
+};
 
 function MeetingDetail({ meeting: m }: { meeting: Meeting }) {
   const users = useUsers().data ?? [];
@@ -270,6 +278,11 @@ function MeetingDetail({ meeting: m }: { meeting: Meeting }) {
   const lanes = new Map<ID, MeetingLogEntry[]>(m.participant_ids.map((id) => [id, []]));
   const broadcast: MeetingLogEntry[] = [];
   for (const e of m.log) {
+    if (toAllPas(e)) {
+      // Every PA receives it: show it in each lane, in order with that PA's replies.
+      for (const lane of lanes.values()) lane.push(e);
+      continue;
+    }
     const p = partyOf(e, users);
     if (p && lanes.has(p)) lanes.get(p)!.push(e);
     else broadcast.push(e);
@@ -295,7 +308,9 @@ function MeetingDetail({ meeting: m }: { meeting: Meeting }) {
                     const fromManager = isManager(e.from);
                     return (
                       <li key={i} className={fromManager ? "from-manager" : "from-pa"}>
-                        <span className="lane-dir">{fromManager ? "Manager asks" : `${firstName(u)}'s PA replies`}</span>
+                        <span className="lane-dir">
+                          {fromManager ? (MANAGER_VERB[e.kind ?? ""] ?? "Manager") : `${firstName(u)}'s PA replies`}
+                        </span>
                         <p>{e.text}</p>
                         <time>{clock(e.at)}</time>
                       </li>
@@ -323,7 +338,10 @@ function MeetingDetail({ meeting: m }: { meeting: Meeting }) {
             {broadcast.map((e, i) => (
               <li key={i}>
                 <ManagerMark small />
-                <p>{e.text}</p>
+                <p>
+                  {/project manager/i.test(e.to) && <b>Note for the project manager: </b>}
+                  {e.text}
+                </p>
                 <time>{clock(e.at)}</time>
               </li>
             ))}

@@ -157,11 +157,15 @@ export interface SharedView {
 export type MeetingStatus = "collecting" | "confirming" | "scheduled" | "failed";
 export type MeetingMode = "brokered" | "channel";
 
+// `from` / `to` are display labels: "Temporary manager", "All PAs", "Project manager", or "<User name>'s PA".
+export type MeetingLogKind = "request" | "availability" | "note" | "proposal" | "reply" | "confirm" | "summary";
+
 export interface MeetingLogEntry {
   from: string;
   to: string;
   text: string;
   at: ISODate;
+  kind?: MeetingLogKind | string;
 }
 
 export interface Meeting {
