@@ -250,6 +250,27 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
     return out(made);
   }
   if ((r = m(/^\/api\/projects\/([^/]+)\/memory$/))) return out(d.memory);
+  // My own calendar (owner only on the real backend): a plain working day, today, plus tomorrow morning.
+  if ((r = m(/^\/api\/pa\/calendar\/([^/]+)$/)) && method === "GET") {
+    const day = (offset: number, h: number, min: number) => {
+      const t = new Date();
+      t.setDate(t.getDate() + offset);
+      t.setHours(h, min, 0, 0);
+      return t.toISOString();
+    };
+    const ev = (id: string, title: string, offset: number, h: number, min: number, len: number) => {
+      const start = day(offset, h, min);
+      return { id, user_id: r![1], title, start, end: new Date(Date.parse(start) + len * 60_000).toISOString(), attendees: [], notes: "", source: "seed", meeting_id: null };
+    };
+    return out([
+      ev("ev1", "Team standup", 0, 9, 30, 15),
+      ev("ev2", "Halden weekly", 0, 11, 0, 45),
+      ev("ev3", "Lunch", 0, 12, 30, 45),
+      ev("ev4", "Accessibility review", 0, 15, 0, 60),
+      ev("ev5", "Focus: checkout polish", 0, 16, 30, 90),
+      ev("ev6", "Team standup", 1, 9, 30, 15),
+    ]);
+  }
   if ((r = m(/^\/api\/tasks\/([^/]+)$/))) {
     const t = d.tasks.find((x) => x.id === r![1]) ?? notFound(path);
     if (method === "DELETE") {
