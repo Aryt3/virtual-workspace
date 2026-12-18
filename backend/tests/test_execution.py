@@ -302,7 +302,7 @@ async def test_stop_cancels_agents_and_removes_the_container(client, env):
     assert env.sandbox.removed == [f"container-{run['id'][:6]}"]
     assert all(t.cancelled() for t in tasks)
     assert {n["name"]: n["status"] for n in await env.tree()} == {"Lead": "stopped", "Worker": "stopped"}
-    assert (await env.task())["status"] == "in_progress"
+    assert (await env.task())["status"] == "todo"
     assert (await client.post(f"/api/runs/{run['id']}/resume", headers=env.headers)).status_code == 409
     assert (
         await client.post(f"/api/runs/{run['id']}/message", json={"text": "hi"}, headers=env.headers)
@@ -312,6 +312,34 @@ async def test_stop_cancels_agents_and_removes_the_container(client, env):
     again = await env.deploy()
     assert again["id"] != run["id"]
     await env.wait_status(again["id"], "done")
+
+
+async def test_stop_returns_the_task_to_todo(client, env):
+    from app.core import events
+
+    env.script(Lead=[use(("bash", {"command": "gate"}))])
+    seen: list[dict] = []
+
+    async def listen():
+        async for event in events.subscribe([f"project:{env.project_id}"]):
+            seen.append(event)
+
+    listener = asyncio.create_task(listen())
+    await asyncio.sleep(0)
+    run = await env.deploy()
+    await asyncio.wait_for(env.sandbox.at_gate.wait(), 2)
+    await client.post(f"/api/runs/{run['id']}/stop", headers=env.headers)
+    await asyncio.sleep(0.05)
+    listener.cancel()
+    assert (await env.task())["status"] == "todo"
+    assert [e["data"]["status"] for e in seen if e["type"] == "task.updated"] == ["in_progress", "todo"]
+
+    # Removing the container of a finished run leaves the task in review.
+    env.script(Lead=[say("Done.")])
+    done = await env.deploy()
+    await env.wait_status(done["id"], "done")
+    await client.post(f"/api/runs/{done['id']}/stop", headers=env.headers)
+    assert (await env.task())["status"] == "review"
 
 
 async def test_ask_human_round_trip(client, env):

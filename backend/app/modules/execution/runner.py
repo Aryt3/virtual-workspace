@@ -394,7 +394,11 @@ class RunManager:
         fields: dict = {"preview_url": None, "container_id": None}
         if run["status"] in ACTIVE_STATUSES:
             fields |= {"status": "stopped", "finished_at": now()}
-        return await self._update_run(rs, run_id, **fields)
+        data = await self._update_run(rs, run_id, **fields)
+        if run["status"] in ACTIVE_STATUSES:
+            # Nobody is working on it any more, so it goes back to the column it was deployed from.
+            await self._set_task_status(run["task_id"], "todo", only_from="in_progress")
+        return data
 
     @_serialized
     async def _get_run(self, run_id: str) -> dict:
