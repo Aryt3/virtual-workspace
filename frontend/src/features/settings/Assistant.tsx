@@ -47,9 +47,6 @@ const LINE: Record<PaKind, string> = {
 const SOURCE: Record<PaKind, string> = { builtin: "pa", dots: "dots", grok: "grok" };
 const DEFAULT_TIMEOUT = 60;
 
-/** The token's timestamps come without an offset; they are UTC. */
-const utc = (iso: string) => (/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
-
 const connectKey = (userId: string) => ["connect", userId] as const;
 
 export function AssistantSection() {
@@ -217,8 +214,8 @@ function Connection({ me, info }: { me: User; info: Instructions }) {
             <Fact label="Token">
               <span className="font-mono">wsp_…{token.hint}</span>
             </Fact>
-            <Fact label="Created">{token.created_at ? formatDateTime(utc(token.created_at)) : "Unknown"}</Fact>
-            <Fact label="Last used">{token.last_used_at ? formatDateTime(utc(token.last_used_at)) : "Not yet"}</Fact>
+            <Fact label="Created">{token.created_at ? formatDateTime(token.created_at) : "Unknown"}</Fact>
+            <Fact label="Last used">{token.last_used_at ? formatDateTime(token.last_used_at) : "Not yet"}</Fact>
           </dl>
         ) : (
           <p className="type-small text-muted-foreground">No token yet. Until your {name} is connected, the built-in assistant answers for you.</p>

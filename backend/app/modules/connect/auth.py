@@ -3,7 +3,7 @@ strictly as that one user's PA. The token is shown once; we keep its hash."""
 
 import hashlib
 import secrets
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi import Header, HTTPException
 from sqlalchemy import select
@@ -56,13 +56,20 @@ async def revoke(user_id: str) -> bool:
     return bool(row)
 
 
+def _iso(value: datetime | None) -> str | None:
+    """SQLite hands back naive datetimes; every stored datetime is UTC, so say so (as core's `to_dict` does)."""
+    if value is None:
+        return None
+    return (value if value.tzinfo else value.replace(tzinfo=UTC)).isoformat()
+
+
 async def status(user_id: str) -> dict:
     async with SessionLocal() as session:
         row = await session.get(ConnectToken, user_id)
     if not row:
         return {"active": False, "hint": None, "created_at": None, "last_used_at": None}
-    return {"active": True, "hint": row.hint, "created_at": row.created_at.isoformat(),
-            "last_used_at": row.last_used_at.isoformat() if row.last_used_at else None}
+    return {"active": True, "hint": row.hint, "created_at": _iso(row.created_at),
+            "last_used_at": _iso(row.last_used_at)}
 
 
 async def user_for_token(token: str | None) -> User | None:

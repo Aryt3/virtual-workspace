@@ -4,6 +4,7 @@
 import asyncio
 import json
 import time
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -111,6 +112,11 @@ async def test_token_is_shown_once_stored_hashed_rotated_and_revoked(client):
     status = (await client.get("/api/connect/token", headers=me)).json()
     assert status["active"] and "token" not in status
     assert (await auth.user_for_token(token)).id == ben["id"] and auth.connected(ben["id"])
+    # Both times are served as UTC with an offset, like every other time in the API (SQLite stores them naive).
+    used = (await client.get("/api/connect/token", headers=me)).json()
+    for key in ("created_at", "last_used_at"):
+        assert used[key].endswith("+00:00"), used
+        assert abs(datetime.fromisoformat(used[key]) - datetime.now(UTC)) < timedelta(minutes=1)
     assert await auth.user_for_token("wsp_nope") is None and await auth.user_for_token(None) is None
 
     rotated = (await client.post("/api/connect/token", headers=me)).json()["token"]
