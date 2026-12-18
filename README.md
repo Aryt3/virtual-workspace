@@ -9,6 +9,25 @@ Docker with a live agent tree, and an SMS/call channel for questions that need a
 - `frontend/` React + Vite + TypeScript. See [`frontend/README.md`](frontend/README.md), and
   [`docs/HANDOFF.md`](docs/HANDOFF.md) if you are taking over the UI.
 
+## How people and agents work together
+
+- **A personal assistant for everyone.** Each person has a PA: the built-in one, or their own outside
+  assistant (Grok, a ChatGPT "dot", anything that speaks MCP) connected with a personal, revocable token.
+- **A manager that cannot see your calendar.** The workspace manager coordinates the PAs but has no access to
+  calendars or mail. To find a meeting slot it asks each PA, and each PA answers only with what its person
+  allows. The agreed meeting, with title and talking points, lands in everyone's calendar.
+- **A shared room.** Negotiations happen in a channel that the manager leads and every PA can read and write,
+  so people can follow how a decision was reached.
+- **One board, delegated by expertise.** Tasks live on a live Kanban board. A task is offered to the person
+  whose expertise and open workload fit best; their PA asks them to accept or pass it on.
+- **Agents you can watch.** Deploying a task starts coding agents in their own Docker container. The agent
+  tree shows every agent a run spawned, including ones started by outside assistants, and can be shared by
+  link.
+- **Questions reach a human.** When an agent or the manager needs a decision it asks in the app, and during
+  working hours by SMS or a phone call; the answer goes back to the agent that asked.
+- **Everything live.** Board moves, agent progress, meeting negotiations and questions update for everyone
+  as they happen.
+
 ## Configure
 
 ```sh
