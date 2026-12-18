@@ -184,7 +184,11 @@ export function ExecutionBody(props: {
   executionMissing?: boolean;
   readOnly?: boolean;
 }) {
-  const { run, nodes, log, readOnly } = props;
+  const { run, log, readOnly } = props;
+  // A task keeps the agents of every earlier run; show this run's Docker agents plus agents from other sources.
+  const nodes = props.nodes.filter(
+    (n) => n.source !== "docker" || !run || ((n.meta?.run_id as string | undefined) ?? run.id) === run.id,
+  );
   const [selected, setSelected] = useState<ID | null>(null);
   const selectedNode = nodes.find((n) => n.id === selected) ?? null;
 
@@ -220,10 +224,13 @@ function RunPanel({ run, readOnly, missing }: { run: Run | null; readOnly?: bool
     <div className="panel run-panel">
       <h2>Run</h2>
       {run ? (
-        <div className="run-line">
-          <Status status={run.status} />
-          <span className="muted">started {clock(run.created_at)}</span>
-        </div>
+        <>
+          <div className="run-line">
+            <Status status={run.status} />
+            <span className="muted">started {clock(run.created_at)}</span>
+          </div>
+          {run.status === "failed" && run.error && <p className="error">{run.error}</p>}
+        </>
       ) : (
         <p className="muted">
           {missing ? "The execution module isn't running on this backend." : readOnly ? "Not started." : "Not deployed yet."}

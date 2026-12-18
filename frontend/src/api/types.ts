@@ -131,6 +131,10 @@ export interface Run {
   preview_url: string | null;
   root_node_id: ID | null;
   created_at: ISODate;
+  project_id?: ID;
+  error?: string | null; // why a failed run failed
+  updated_at?: ISODate;
+  finished_at?: ISODate | null;
 }
 
 export interface RunLogEntry {
@@ -139,7 +143,7 @@ export interface RunLogEntry {
   kind: string;
   text: string;
   at: ISODate;
-  run_id?: ID; // assumed present on live `run.log` events
+  run_id?: ID; // present on live `run.log` events, not in GET /api/runs/{id}/log
 }
 
 export interface TreeResponse {
