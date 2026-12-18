@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from app.core.models import User
 from app.core.users import current_user
 
-from . import auth, inbox, service
+from . import auth, inbox, instructions, service
 from .mcp_server import endpoint as mcp_endpoint
 
 router = APIRouter(tags=["connect"])
@@ -19,7 +19,7 @@ def _raise(exc: Exception):
     raise HTTPException(exc.status, exc.detail) from None  # type: ignore[attr-defined]
 
 
-# ---- for the owner: the connection token -------------------------------------------------------------
+# ---- for the owner: token and setup text -------------------------------------------------------------
 
 
 @router.post("/api/connect/token")
@@ -38,6 +38,14 @@ async def token_status(user: Owner) -> dict:
 async def revoke_token(user: Owner) -> dict:
     await auth.revoke(user.id)
     return await auth.status(user.id)
+
+
+@router.get("/api/connect/instructions")
+async def setup_instructions(user: Owner, kind: str | None = None) -> dict:
+    """Text for the owner to paste into their dot or Grok Bot. `kind` defaults to the user's `pa_kind`."""
+    kind = kind or user.pa_kind
+    product = inbox.PRODUCTS.get(kind, "assistant")
+    return {"kind": kind, "token": await auth.status(user.id), **instructions.build(user, product)}
 
 
 # ---- for the outside assistant: inbox ----------------------------------------------------------------

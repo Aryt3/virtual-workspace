@@ -493,6 +493,29 @@ async def test_reported_sub_agents_join_the_tree_under_their_owners_pa(client):
     assert sorted(n.source for n in nodes.values() if "researcher-1" in (n.external_id or "")) == ["dots", "grok"]
 
 
+# ---- instructions -----------------------------------------------------------------------------------
+
+
+async def test_setup_instructions_for_the_owner(client):
+    from app.core.config import settings
+
+    ben = (await trio(client))[1]
+    assert (await client.get("/api/connect/instructions")).status_code == 401
+    await client.patch(f"/api/users/{ben['id']}", json={"pa_kind": "grok"})
+    body = (await client.get("/api/connect/instructions", headers={"X-User-Id": ben["id"]})).json()
+    base = settings.public_base_url.rstrip("/")
+    assert body["kind"] == "grok" and body["product"] == "Grok Bot" and body["token"]["active"] is False
+    assert body["base_url"] == base and body["mcp_url"] == f"{base}/mcp"
+    for text in (body["http"], body["mcp"]):
+        assert "Ben" in text and body["token_placeholder"] in text and "free time only" in text
+        assert "Authorization: Bearer" in text and f"{base}/mcp" in text and "webhook" in text
+    assert f"{base}/api/connect/inbox?after=<seq>&wait=25" in body["http"] and "/reply" in body["http"]
+    assert "check_inbox" in body["mcp"] and "reply_availability" in body["mcp"]
+    dots = (await client.get("/api/connect/instructions", params={"kind": "dots"},
+                             headers={"X-User-Id": ben["id"]})).json()
+    assert dots["product"] == "dot" and "scheduled task" in dots["http"] and "webhook" not in dots["http"]
+
+
 # ---- the door ---------------------------------------------------------------------------------------
 
 
