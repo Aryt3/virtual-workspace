@@ -12,9 +12,11 @@ pnpm typecheck
 Vite allows one dev server per checkout. For a second backend, use another checkout or `vite build --outDir <dir>` and `vite preview --outDir <dir> --port <port>`.
 
 - `/dev/kit` (signed in, not in the navigation) shows every token and shared building block. Check your screen against it.
-- `?mock=1` on any URL runs the whole app on built-in sample data, signed in as Mara, with no backend. `?mock=0` leaves. It lives in `src/mock/`.
+- `?mock=1` on any URL runs the whole app on built-in sample data, signed in as Mara, with no backend. `?mock=0` leaves. It lives in `src/mock/`; its calendar is laid out on the current working week.
 
-## Folder map and ownership
+New here? Start with [`docs/HANDOFF.md`](../docs/HANDOFF.md): how to run it, what is verified, what is open.
+
+## Folder map
 
 ```
 src/
@@ -23,29 +25,25 @@ src/
   session.tsx              who is signed in, the current project
   api/                     client.ts (every endpoint), types.ts (mirrors the contract), hooks.ts (query keys, shared hooks)
   live/                    the single event stream: useLive, applyNode
-  lib/                     utils.ts (cn), time.ts (the date and time formatter)
+  lib/                     utils.ts (cn), time.ts (the date and time formatter), platform.ts (Ctrl or ⌘ in key hints)
   mock/                    ?mock=1 sample data and fake API
-  components/ui/           shadcn components, as installed by the CLI          SHARED
-  components/app/          the product's own building blocks                   SHARED
-  shell/                   sidebar, top bar, ⌘K palette, PA chat sheet         SHARED
+  components/ui/           shadcn components, as installed by the CLI
+  components/app/          the product's own building blocks
+  shell/                   sidebar, top bar, command palette, PA chat sheet
   features/
-    auth/                  sign in, sign up, first-run setup                   (foundation)
-    dev/                   /dev/kit                                            (foundation)
-    inbox/                 list-detail inbox                                   (built; inbox + meetings agent)
-    home/      board/                                                          board + home agent
-    task/      agents/     shared/                                             task + agents + shared agent
-    meetings/                                                                  inbox + meetings agent
-    calendar/  team/       settings/                                           calendar + team + settings agent
+    auth/                  sign in, sign up, first-run setup
+    home/  inbox/  calendar/
+    board/  task/  agents/  meetings/  team/
+    settings/
+    shared/                the public share link; reuses features/task
+    dev/                   /dev/kit
 ```
 
-Each feature folder exports its page from `index.tsx` under a fixed name (`BoardPage`, `TaskPage`, ...) that `App.tsx` already routes to. Put everything a screen needs inside its folder; split into more files freely.
+Each feature folder exports its page from `index.tsx` under a fixed name (`BoardPage`, `TaskPage`, ...) that `App.tsx` routes to. Put everything a screen needs inside its folder; split into more files freely.
 
-Rules for parallel work:
-
-- **Edit only your feature folders.** `components/ui/`, `components/app/`, `shell/`, `index.css`, `App.tsx`, `session.tsx`, `lib/` and `live/` are shared. Do not edit them for a screen. If something is truly missing (a block two screens need, a token the spec defines but `index.css` lacks), add it in a small separate commit and say so in your report; do not change what exists.
-- `api/client.ts`, `api/types.ts`, `api/hooks.ts` and `mock/` are shared and append-only: add your endpoint, type, key or mock route next to its module's others; do not rename or reorder.
-- Every shadcn component in the spec's map is already installed. If you need another one, add it with `pnpm dlx shadcn@latest add <name>` and check the generated file imports `cn` from `@/lib/utils` (the CLI once wrote `from "cn"` here).
-- `features/shared` reuses `features/task` on purpose; both belong to the same agent.
+- `components/ui/`, `components/app/`, `shell/`, `index.css`, `lib/` and `live/` are used by every screen. Change them deliberately and look at `/dev/kit` and a few screens afterwards.
+- A new endpoint goes into `api/client.ts`, `api/types.ts`, `keys` in `api/hooks.ts` and `mock/`, so mock mode keeps covering the whole app.
+- Add a missing shadcn component with `pnpm dlx shadcn@latest add <name>` and check the generated file imports `cn` from `@/lib/utils` (the CLI once wrote `from "cn"` here). Unused ones were removed; do not keep components nobody imports.
 
 ## Tokens
 
@@ -61,8 +59,8 @@ All in `src/index.css` as CSS variables, exposed to Tailwind. Never write a hex 
 | Type scale | `type-meta` 12/16 500, `type-small` 13/20, `type-body` 14/20, `type-title` 14/20 500, `type-section` 16/24 600, `type-page` 20/28 600, `type-display` 24/32 600; `text-13` for a bare 13px |
 | Radius | `rounded-md` 6 (controls, badges), `rounded-lg` 8 (cards, nodes), `rounded-xl` 12 (dialogs, sheets), `rounded-full` (avatars, dots only) |
 | Shadows | none on cards; `shadow-md` menus and popovers, `shadow-lg` dialogs, `shadow-lift` a dragged card |
-| Dashed, hatching, dot grid | `border-dashed` (pending agent, proposed slot only), `bg-hatch` (private or busy), `bg-hatch-attention` (unconfirmed hold), `bg-dot-grid` (tree canvas) |
-| Mono | `font-mono` for times, ids, logs (tabular figures are on by default there and in tables) |
+| Dashed, hatching, dot grid | `border-dashed` (pending agent, proposed slot only), `bg-hatch` (private), `bg-hatch-busy` (a colleague's busy time), `bg-hatch-attention` (unconfirmed hold), `bg-dot-grid` (tree canvas) |
+| Mono | `font-mono` for times, ids, logs (tabular figures are on by default there and in tables). A label with words in it ("Fri 18 Dec, 09:05") goes through `Digits`, which sets only its digits in mono |
 
 Two names to know: shadcn's `accent` is the grey hover fill, not the brand colour, which is `brand`. Primary buttons are near-black (`bg-primary`), so indigo stays rare. No `font-bold`, no `uppercase`. Icons are lucide at 16px with `strokeWidth={1.5}`.
 
@@ -80,7 +78,7 @@ Import from `@/components/app`. Do not rebuild any of these inside a feature.
 | `nodeStatus(node)`, `statusInfo(status)` | A node's display status (a paused agent is `waiting` + `meta.activity === "Paused"`), and tone/label/icon when you draw a status yourself (tree node borders). |
 | `UserAvatar user size pa` | A person; `pa` adds the bot badge for their PA. `user={null}` is the dashed empty circle. 20px in cards and rows, 24 in lists, 28 to 32 in headers. |
 | `UserLabel user pa` | Avatar and name on one line; with `pa`: "Mara's PA" and a muted "for Mara". |
-| `UserAvatarGroup users` | Overlapping participant avatars with "+N". |
+| `UserAvatarGroup users` | Overlapping participant avatars with "+N". Below 28px each shows one initial. |
 | `SourceIcon source` | Where an agent comes from (docker, pa, dots, grok, platform), name in a tooltip. |
 | `EmptyState icon title description action` | Empty lists and pages, and "could not load". One line, at most one more sentence, the primary action. Never developer copy. |
 | `PageHeader title description meta` | The title row inside a page; children are right-aligned controls. |
@@ -90,7 +88,10 @@ Import from `@/components/app`. Do not rebuild any of these inside a feature.
 | `DecisionToaster`, `DecisionToast` | The live "decision arrived" toast. Already mounted in the shell; do not mount it again. It stays away from a decision that is already rendered in a `DecisionActions` on the page, and leaves when one mounts. |
 | `RequestMeetingDialog open onOpenChange defaults` | The one "Request a meeting" dialog, self-contained. `defaults` prefill it: title, duration, participant ids, `from`/`to` day keys, mode, or `windowStart`/`windowEnd` for an exact window (the team calendar passes a dragged free band). |
 | `PeoplePicker`, `FormField` | Picking several people by avatar, and a labelled field in a dialog form. |
-| `TagInput`, `TimeSelect`, `TimeZoneSelect`, `ChoiceCards` | Expertise tags, a time of day, a time zone, radio cards with one line each. There are no native date or time inputs in the product: pick days with the shadcn `Calendar` in a `Popover`. |
+| `CandidatePicker` | Picking one person for a task from the backend's ranking, with an auto row first. The inside of a popover: the board's "Offer to" and a decision's "Delegate" use it. |
+| `SegmentedControl`, `DurationToggle` | The one segmented control for a switch between a few views or values (Day / Week, All / Active), and the meeting length built from it. Tabs are for panels of content only. |
+| `Digits` | Wraps a formatted date or time so digits are mono and words are not. |
+| `TagInput`, `TimeSelect`, `TimeZoneSelect`, `ChoiceCards` | Expertise tags, a time of day, a time zone, radio cards with one line each (optionally an icon, a note and a badge). There are no native date or time inputs in the product: pick days with the shadcn `Calendar` in a `Popover`. |
 | `formatTime`, `formatDate`, `formatDateTime`, `formatRange`, `formatAgo`, `formatDuration`, `formatHours`, `dayKey`, `zoneLabel` | Every date and time on screen (see conventions). |
 
 Loading states use the shadcn `Skeleton`. Short confirmations and errors after an action use `toast` from `sonner`.
@@ -115,7 +116,7 @@ useBreadcrumb([{ label: "Board", to: "/board" }, { label: task.title }]);
 
 Controls that act on the content below (filters, view toggles, run controls next to a status) go in the page, as children of `PageHeader`. The task view's Deploy / Pause / Stop / Share row is spec'd as a header row in the page.
 
-**Time.** Only through `@/lib/time` (re-exported from `@/components/app`): 24h, in the signed-in user's time zone, which the session sets. Pass a `tz` argument only to show a time in someone else's zone (the team calendar's column headers). Never call `toLocaleString` and friends in a screen. Wrap times in `<time dateTime={iso}>` with `font-mono` where the spec asks for mono.
+**Time.** Only through `@/lib/time` (re-exported from `@/components/app`): 24h, in the signed-in user's time zone, which the session sets. Pass a `tz` argument only to show a time in someone else's zone (the team calendar's column headers). Never call `toLocaleString` and friends in a screen. Wrap times in `<time dateTime={iso}>`, and the formatted string in `Digits` where the spec asks for mono.
 
 **Data.** TanStack Query. Query keys live in `api/hooks.ts` (`keys`); add yours there. A page reads with `useQuery` and applies live events to the cache instead of refetching.
 
@@ -140,7 +141,13 @@ The shell does not touch `keys.tasks(projectId)`: the board owns it because of i
 
 **Decisions.** Render `DecisionActions` wherever a decision can be answered (Home's "Needs you", the tree inspector, the calendar hold popover). Link to a decision with `/inbox/{decisionId}` and to a meeting with `/meetings?meeting={id}`.
 
-**Ask PA.** The PA chat is the right-hand sheet in the shell (⌘J). Screens do not embed their own.
+**Ask PA.** The PA chat is the right-hand sheet in the shell (Ctrl/⌘ J). Screens do not embed their own.
+
+**Keyboard hints.** Write them with `shortcut("K")` from `@/lib/platform`: "Ctrl K" on Linux and Windows, "⌘K" on a Mac.
+
+**Counting agents.** `activeAgents(run)` and `agentsInRuns(runs)` in `api/hooks.ts` are the only definition (agents running or waiting in an active run). Do not count runs or tree nodes and call them agents.
+
+**Loading.** While a query loads, show a `Skeleton`. Empty-state copy ("No meetings yet") is only for data that arrived empty.
 
 **Copy.** Plain sentences for users. No module names, no "isn't running on this backend". A missing endpoint is an empty state.
 
@@ -150,6 +157,7 @@ The shell does not touch `keys.tasks(projectId)`: the board owns it because of i
 - **Calendar.** `api.availability(userIds, start, end)` (`GET /api/pa/availability`) returns busy ranges only, `{start, end, busy: {userId: [{start, end}]}}`, for the team view. My own events come from `api.calendar` (`GET /api/pa/calendar/{me}`, owner only); an event's popover edits and deletes it (`api.patchCalendarEvent`, `api.deleteCalendarEvent`), except one a scheduled meeting wrote, which follows the meeting (409).
 - **Settings.** `pa_config.reply_timeout_seconds` on a user is how long their outside assistant (dots or grok) may take to answer before the workspace answers for them (default 60); it belongs on the Personal assistant section next to the connection token. `pa_config.webhook_url` / `webhook_key` are the Grok routine trigger. Change password is `api.changePassword`. The phone test buttons send a real text or call and cost money: keep them behind a confirmation dialog and do not press them while testing.
 - **Runs.** A run carries `agent_count` and `agent_counts` (per status, a paused agent under `paused`), kept current by `run.updated`: lists of runs read these and do not load trees. An agent reported from outside while a run is active joins that run (under its lead, with `meta.run_id`), so it is shown and counted with that run only. `preview_live` says the run's container is still up (the preview answers; a finished run's lead can still be messaged); `container_id` is not for the UI. A waiting agent's node has `meta.decision_id` and `meta.asked_user_id`: everyone sees the question, the asked user gets the answer buttons.
-- **Task view.** `GET /api/tasks/{id}/run` answers 404 when a task has no run yet; the client treats that as "no run", but the browser still logs the 404.
+- **Task view.** `GET /api/tasks/{id}/run` answers `null` for a task that was never deployed. A run with `demo: true` comes from the demo seed: it has no container, so the header offers no Pause and the inspector no message box.
+- **Command palette** (`shell/CommandPalette.tsx`). Lists `NAV_ALL`, the settings sections (`features/settings/sections.ts`), tasks, meetings, rooms and people, and opens the Request a meeting and New room dialogs, which the shell mounts for it. Matching is plain: every typed word must be in an item's `keywords`.
 - **Meetings.** There is one "Request a meeting" dialog, `RequestMeetingDialog` in `@/components/app`. It opens the new meeting at `/meetings?meeting=<id>` on submit. A room has its own link, `/meetings?room=<id>`. A room-mode meeting carries `discussion` while the manager waits for people to weigh in (`api.meetingGoAhead` ends the wait). Log entries may carry typed `data` (free slots, the proposed slot, yes or no); a `confirming` meeting has the proposed slot in `slot_start`/`slot_end`.
-- **First run.** `features/auth/Setup.tsx` exports `PA_KINDS` (labels and one-liners for the three assistants) for the settings cards.
+- **First run.** `features/auth/Setup.tsx` exports `PA_KINDS` (labels and one-liners for the three assistants) for the settings cards. The setup form must fit 1440×900 without scrolling; `AuthLayout wide` is there for that.

@@ -6,7 +6,8 @@ Docker with a live agent tree, and an SMS/call channel for questions that need a
 
 - `backend/` FastAPI app. Shared core in `backend/app/core/`, one package per module in `backend/app/modules/`
   (`board`, `pa`, `execution`, `phone`). Module contract: [`docs/CONTRACT.md`](docs/CONTRACT.md).
-- `frontend/` React + Vite + TypeScript. See [`frontend/README.md`](frontend/README.md).
+- `frontend/` React + Vite + TypeScript. See [`frontend/README.md`](frontend/README.md), and
+  [`docs/HANDOFF.md`](docs/HANDOFF.md) if you are taking over the UI.
 
 ## Configure
 
@@ -59,18 +60,18 @@ one) removes its container. To check for leftovers: `docker ps -a --filter label
 ## Demo walkthrough
 
 1. **Team and board.** Open the app, click **Add sample team** (four people, the "Acme Customer Portal" project
-   with six tasks, and a seeded calendar for everyone) and pick a person. Open a second window as someone else
+   with six tasks, a seeded calendar for everyone, two sample agent runs, manager notes and a scheduled meeting) and pick a person. Open a second window as someone else
    and drag a card: it moves in both. **Plan from brief** turns a client brief into backlog tasks with a model
    call; they appear on every open board.
 2. **Delegation.** On a card, the **…** menu offers the task to the best match or a named person (ranked by
-   skills and current load). Switch user to that person: the offer waits in **Waiting on you**. **Accept**
+   skills and current load). Switch user to that person: the offer waits in **Needs you**. **Accept**
    assigns it; **Delegate** passes it on.
 3. **Meetings.** On **Meetings**, **Request a meeting** with two or three people.
    - *Brokered*: a temporary manager asks each person's PA privately; each lane shows what that PA was asked and
      what it answered (free time only, never event details) until the meeting is scheduled.
    - *Room*: the same conversation happens in a shared room everyone can read. A room opened for one meeting
-     closes once it is scheduled, which with seeded calendars takes seconds. A standalone room (the UI has no
-     button yet; create one with `POST /api/pa/channels`) stays open: post in it as yourself and the manager and
+     closes once it is scheduled, which with seeded calendars takes seconds. A standalone room (**New room**
+     on the Meetings page) stays open: post in it as yourself and the manager and
      PAs react, and can schedule from there.
    - **What the manager remembers** collects each outcome. **My PA** answers questions about your own calendar
      and can set up meetings for you.
