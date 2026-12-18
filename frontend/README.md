@@ -28,7 +28,6 @@ src/
   components/ui/           shadcn components, as installed by the CLI          SHARED
   components/app/          the product's own building blocks                   SHARED
   shell/                   sidebar, top bar, ⌘K palette, PA chat sheet         SHARED
-  legacy/                  the old stylesheet and helpers, scoped; goes away   TRANSITIONAL
   features/
     auth/                  sign in, sign up, first-run setup                   (foundation)
     dev/                   /dev/kit                                            (foundation)
@@ -148,14 +147,9 @@ The shell does not touch `keys.tasks(projectId)`: the board owns it because of i
 ## Notes per area
 
 - **Shared page** (`/shared/:token`) has no login and uses only `/api/shared/{token}` (the view, with `people: [{id, name}]`), `/api/shared/{token}/events` (its own event stream, mounted as a nested `LiveProvider url=...`) and `/api/shared/{token}/log`. Do not call `/api/users`, `/api/tasks`, `/api/runs` or `/api/events/stream` there: they need a login outside dev mode. `useTaskLive` takes the shared loaders as its third argument.
-- **Calendar.** `api.availability(userIds, start, end)` (`GET /api/pa/availability`) returns busy ranges only, `{start, end, busy: {userId: [{start, end}]}}`, for the team view. My own events come from `GET /api/pa/calendar/{me}` (owner only; not in `api/client.ts` yet).
+- **Calendar.** `api.availability(userIds, start, end)` (`GET /api/pa/availability`) returns busy ranges only, `{start, end, busy: {userId: [{start, end}]}}`, for the team view. My own events come from `api.calendar` (`GET /api/pa/calendar/{me}`, owner only); an event's popover edits and deletes it (`api.patchCalendarEvent`, `api.deleteCalendarEvent`), except one a scheduled meeting wrote, which follows the meeting (409).
 - **Settings.** `pa_config.reply_timeout_seconds` on a user is how long their outside assistant (dots or grok) may take to answer before the workspace answers for them (default 60); it belongs on the Personal assistant section next to the connection token. `pa_config.webhook_url` / `webhook_key` are the Grok routine trigger. Change password is `api.changePassword`. The phone test buttons send a real text or call and cost money: keep them behind a confirmation dialog and do not press them while testing.
+- **Runs.** A run carries `agent_count` and `agent_counts` (per status, a paused agent under `paused`), kept current by `run.updated`: lists of runs read these and do not load trees. An agent reported from outside while a run is active joins that run (under its lead, with `meta.run_id`), so it is shown and counted with that run only. `preview_live` says the run's container is still up (the preview answers; a finished run's lead can still be messaged); `container_id` is not for the UI. A waiting agent's node has `meta.decision_id` and `meta.asked_user_id`: everyone sees the question, the asked user gets the answer buttons.
 - **Task view.** `GET /api/tasks/{id}/run` answers 404 when a task has no run yet; the client treats that as "no run", but the browser still logs the 404.
 - **Meetings.** There is one "Request a meeting" dialog, `RequestMeetingDialog` in `@/components/app`. It opens the new meeting at `/meetings?meeting=<id>` on submit. A room has its own link, `/meetings?room=<id>`. A room-mode meeting carries `discussion` while the manager waits for people to weigh in (`api.meetingGoAhead` ends the wait). Log entries may carry typed `data` (free slots, the proposed slot, yes or no); a `confirming` meeting has the proposed slot in `slot_start`/`slot_end`.
 - **First run.** `features/auth/Setup.tsx` exports `PA_KINDS` (labels and one-liners for the three assistants) for the settings cards.
-
-## Legacy (transitional)
-
-Board, task, shared, meetings and settings were ported from the old UI, not redesigned. They render inside `<LegacyPage>`, and only there does the old stylesheet (`src/legacy/legacy.css`) apply: it is scoped to `.legacy`, stops at any element with `data-slot` (every shadcn and app component has one, so new components inside an old page are untouched), and sits in a cascade layer below Tailwind's. Its variables point at the new tokens.
-
-When you rebuild a screen: drop `<LegacyPage>`, the old class names and every import from `@/legacy/ui`, and build with Tailwind, `components/ui` and `components/app`. Give any element you create inside a still-legacy page a `data-slot` if old styles reach it. Do not add to `src/legacy`. When no feature imports from `@/legacy`, delete the folder.

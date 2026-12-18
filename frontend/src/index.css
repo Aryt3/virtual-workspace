@@ -1,10 +1,8 @@
 /*
  * Virtual Workspace tokens. Source of truth: docs/DESIGN.md.
  * Everything is a CSS variable so a dark theme is a later change to this file only.
- * `legacy` holds the old hand-written stylesheet for pages phase two has not rebuilt yet (see legacy.css);
- * it sits below `components` and `utilities`, so Tailwind classes always win over it.
  */
-@layer theme, base, legacy, components, utilities;
+@layer theme, base, components, utilities;
 
 @import "tailwindcss";
 @import "tw-animate-css";

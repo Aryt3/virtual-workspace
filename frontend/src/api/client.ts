@@ -79,7 +79,7 @@ export async function request<T>(method: Method, path: string, body?: unknown): 
   try {
     res = await fetch(API_URL + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
-    throw new ApiError(0, `Cannot reach the backend at ${API_URL}`, path);
+    throw new ApiError(0, "Cannot reach the workspace. Check your connection and try again.", path);
   }
   if (!res.ok) {
     let detail = res.statusText;

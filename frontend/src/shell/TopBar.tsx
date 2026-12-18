@@ -36,7 +36,7 @@ export function TopBar({ onAskPa }: { onAskPa: () => void }) {
         </BreadcrumbList>
       </Breadcrumb>
       {mockEnabled() && (
-        <a href="?mock=0" title="Sample data, not the real backend. Click to leave." className="type-meta rounded-md border border-dashed px-1.5 py-0.5 text-muted-foreground hover:border-border-strong">
+        <a href="?mock=0" title="Sample data. Click to leave." className="type-meta rounded-md border border-dashed px-1.5 py-0.5 text-muted-foreground hover:border-border-strong">
           Sample data
         </a>
       )}
