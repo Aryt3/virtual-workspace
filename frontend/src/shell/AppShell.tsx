@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
-import { DecisionToaster } from "@/components/app";
+import { DecisionToaster, RequestMeetingDialog } from "@/components/app";
 import { PageChromeProvider } from "@/components/app/page-chrome";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { NewRoomDialog } from "@/features/meetings/NewRoomDialog";
 import { useMe } from "@/session";
 import { AppSidebar } from "./AppSidebar";
 import { CommandPalette } from "./CommandPalette";
@@ -12,7 +13,7 @@ import { useShellLive } from "./useShellLive";
 
 const SIDEBAR_KEY = "vw.sidebar";
 
-/** Sidebar, top bar, and the overlays reachable from anywhere: ⌘K palette, ⌘J PA chat, decision toasts. */
+/** Sidebar, top bar, and the overlays reachable from anywhere: the palette (Ctrl/⌘ K), the PA chat (Ctrl/⌘ J), decision toasts. */
 export function AppShell() {
   const me = useMe();
   const { pathname } = useLocation();
@@ -32,6 +33,8 @@ export function AppShell() {
 
   const [palette, setPalette] = useState(false);
   const [pa, setPa] = useState(false);
+  const [requesting, setRequesting] = useState(false);
+  const [rooming, setRooming] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
@@ -59,7 +62,10 @@ export function AppShell() {
             <Outlet />
           </div>
         </SidebarInset>
-        <CommandPalette open={palette} onOpenChange={setPalette} onAskPa={() => setPa(true)} />
+        <CommandPalette open={palette} onOpenChange={setPalette} onAskPa={() => setPa(true)} onRequestMeeting={() => setRequesting(true)} onNewRoom={() => setRooming(true)} />
+        {/* Opened from the palette on any page. Pages with their own button keep their own copy of the dialog. */}
+        <RequestMeetingDialog open={requesting} onOpenChange={setRequesting} />
+        <NewRoomDialog open={rooming} onOpenChange={setRooming} />
         <PaChatSheet open={pa} onOpenChange={setPa} />
         <DecisionToaster userId={me.id} />
       </SidebarProvider>

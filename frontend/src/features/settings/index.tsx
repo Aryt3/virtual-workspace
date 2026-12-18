@@ -1,4 +1,3 @@
-import { Bell, Bot, Clock, KeyRound, UserRound, type LucideIcon } from "lucide-react";
 import { Navigate, NavLink, Route, Routes } from "react-router-dom";
 import { PageHeader } from "@/components/app";
 import { cn } from "@/lib/utils";
@@ -7,15 +6,8 @@ import { AccountSection } from "./Account";
 import { AssistantSection } from "./Assistant";
 import { NotificationsSection } from "./Notifications";
 import { ProfileSection } from "./Profile";
+import { SETTINGS_SECTIONS as SECTIONS } from "./sections";
 import { WorkingHoursSection } from "./WorkingHours";
-
-const SECTIONS: { path: string; label: string; icon: LucideIcon }[] = [
-  { path: "profile", label: "Profile", icon: UserRound },
-  { path: "hours", label: "Working hours", icon: Clock },
-  { path: "assistant", label: "Personal assistant", icon: Bot },
-  { path: "notifications", label: "Notifications", icon: Bell },
-  { path: "account", label: "Account", icon: KeyRound },
-];
 
 /** /settings/*: my own settings, one section per page behind a left sub-navigation. */
 export function SettingsPage() {
