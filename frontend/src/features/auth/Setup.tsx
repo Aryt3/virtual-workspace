@@ -34,7 +34,7 @@ export function SetupPage() {
   });
 
   return (
-    <AuthLayout title={`Welcome, ${firstName(me)}`} description="A minute of setup so tasks and meetings find you at the right time. You can change all of it in Settings.">
+    <AuthLayout wide title={`Welcome, ${firstName(me)}`} description="A minute of setup so tasks and meetings find you at the right time. You can change all of it in Settings.">
       <form
         className="grid gap-5"
         onSubmit={(e) => {
@@ -45,17 +45,20 @@ export function SetupPage() {
         <Field label="Expertise" htmlFor="expertise" hint="Used to offer you the tasks that fit. Press Enter after each one.">
           <TagInput id="expertise" value={expertise} onChange={setExpertise} placeholder="react, python, design…" />
         </Field>
-        <Field label="Time zone" htmlFor="tz">
-          <TimeZoneSelect id="tz" value={tz} onChange={setTz} />
-        </Field>
-        <Field label="Working hours" hint={hoursOk ? "Agents only text or call you inside these hours." : undefined}>
-          <div className="flex items-center gap-2">
-            <TimeSelect value={start} onChange={setStart} aria-label="Work starts" />
-            <span className="text-muted-foreground">to</span>
-            <TimeSelect value={end} onChange={setEnd} aria-label="Work ends" />
-          </div>
-          {!hoursOk && <p className="text-xs text-destructive">The end must be after the start.</p>}
-        </Field>
+        {/* Side by side: the whole form, with its button, has to fit a 900px-high screen. */}
+        <div className="grid grid-cols-2 items-start gap-4">
+          <Field label="Time zone" htmlFor="tz">
+            <TimeZoneSelect id="tz" value={tz} onChange={setTz} />
+          </Field>
+          <Field label="Working hours" hint={hoursOk ? "Agents only text or call you inside these hours." : undefined}>
+            <div className="flex items-center gap-2">
+              <TimeSelect value={start} onChange={setStart} aria-label="Work starts" />
+              <span className="text-muted-foreground">to</span>
+              <TimeSelect value={end} onChange={setEnd} aria-label="Work ends" />
+            </div>
+            {!hoursOk && <p className="text-xs text-destructive">The end must be after the start.</p>}
+          </Field>
+        </div>
         <Field label="Personal assistant" hint="Your PA answers scheduling requests for you. It never shares what is in your calendar.">
           <ChoiceCards value={pa} onChange={setPa} options={PA_KINDS} aria-label="Personal assistant" />
         </Field>
