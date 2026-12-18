@@ -1,0 +1,84 @@
+# Module contract
+
+Shared workspace where a team and their AI agents run a client project together. Backend and frontend are separate apps.
+
+## Layout
+
+```
+backend/app/core/        shared: config, db, models, events (SSE), users, decisions, agent_tree, llm
+backend/app/modules/X/   one package per module; main.py auto-loads `router` and `startup()` from its __init__.py
+backend/tests/           pytest; `cd backend && uv run pytest -q`
+frontend/                React + Vite + TypeScript
+```
+
+Rules for parallel work:
+
+- A module edits only its own `backend/app/modules/<name>/` and `backend/tests/test_<name>*.py`. Do not edit `core/`, `main.py` or another module. If core is missing something, work around it inside your module and say so in your final report.
+- New dependencies: add with `uv add` (the only shared file you may touch is `pyproject.toml`/`uv.lock`).
+- Module-private tables go in `modules/<name>/models.py`, subclass `app.core.db.Base`, and are imported from the module's `__init__.py` so `create_all` sees them. Prefix table names with the module name.
+- Modules never import each other. They cooperate through the shared tables, `core.events.publish`, `core.decisions` and `core.agent_tree`.
+- Auth is the `X-User-Id` header (`core.users.current_user`).
+- Models: `settings.model_default` (`claude-opus-5-5`) for routine work, `settings.model_heavy` (`claude-mythos-5-2`) for hard reasoning. Use `core.llm.anthropic_client()`. Thinking is always on for both; never send `budget_tokens`, `temperature`, or forced `tool_choice`.
+
+## Core (exists)
+
+- Tables in `core/models.py`: `User`, `Project`, `Task`, `AgentNode`, `Decision`. `to_dict(obj)` is the JSON shape the API returns.
+- `GET /api/events/stream?topics=project:ID,user:ID` — SSE. Each message: `event: <type>`, `data: {"type","topic","data"}`. Topics: `global`, `project:{id}`, `task:{id}`, `user:{id}`.
+- `GET/POST /api/users`, `PATCH /api/users/{id}` (includes `phone_number`, `work_start`, `work_end`, `pa_kind`).
+- Decisions (a question for a human): `ask_user(user_id, kind, question, options, context, channels)`, `wait_for_answer(id, timeout)`, `answer_decision(id, answer, via)`, `on_answer(kind, handler)`, `register_channel(name, fn)`. HTTP: `GET /api/decisions?user_id=&status=`, `POST /api/decisions/{id}/answer {answer}`. Events `decision.requested`, `decision.answered` on `user:{id}` and `global`.
+- Agent tree: `upsert_node(node_id=None, **fields)` creates/updates an `AgentNode` and publishes `agent_node.upserted` on `task:{id}`, `project:{id}`, `global`.
+
+## Module: board
+
+Kanban and delegation. Publishes every change on `project:{id}` and `global` so boards update live.
+
+- `GET/POST /api/projects`, `GET /api/projects/{id}`
+- `GET/POST /api/projects/{id}/tasks`, `PATCH /api/tasks/{id}` (title, description, status, position, assignee_id, required_expertise), `DELETE /api/tasks/{id}`
+- `GET /api/users/{id}/tasks` — tasks assigned or offered to the user
+- `POST /api/projects/{id}/plan {brief}` — project manager agent turns a brief into tasks; returns them
+- `POST /api/tasks/{id}/offer {user_id?, channels?}` — without `user_id`, pick the best expertise match. Sets `offered_to_id`, creates a `task_offer` decision with options `["accept","delegate"]` and context `{task_id}`.
+  - answer `accept` → `assignee_id` = user, status `todo`, `offered_to_id` cleared
+  - answer `delegate` or `delegate:<user_id>` → re-offer to that user, or the next best match
+- Events: `project.created`, `task.created`, `task.updated`, `task.deleted` (data = task/project dict)
+
+## Module: pa
+
+Personal assistants and meeting scheduling. The manager agent has no calendar tools; it can only ask each PA, and a PA returns free slots only, never event details.
+
+- PA adapter interface (`get_availability`, `propose`, `confirm`, `notify`) with a `builtin` implementation and stubs for `dots` / `grok` chosen by `User.pa_kind`.
+- `GET /api/pa/calendar/{user_id}?start=&end=` — owner only (`X-User-Id` must match), `POST /api/pa/calendar/{user_id}/events`
+- `POST /api/pa/meetings {title, duration_minutes, participant_ids, window_start, window_end, project_id?}` — starts a temporary manager; returns the meeting immediately, work continues in the background
+- `GET /api/pa/meetings?project_id=`, `GET /api/pa/meetings/{id}` — `{id, title, status, slot_start, slot_end, participant_ids, log:[{from,to,text,at}]}`; status is `collecting | confirming | scheduled | failed`
+- `POST /api/pa/chat {message}` — talk to your own PA; it can start a meeting request
+- `GET /api/projects/{id}/memory` — the permanent manager's memory entries `[{id, kind, text, created_at}]`
+- Events: `meeting.updated` (data = meeting dict) on `project:{id}`, `user:{id}` of each participant, `global`
+- Decision kind `meeting_confirm`, options `["confirm","decline"]`, context `{meeting_id}`
+- Records the temporary manager and each PA it talks to as `AgentNode`s (`source="pa"`)
+
+## Module: execution
+
+Runs coding agents for a task in local Docker containers and exposes the agent tree.
+
+- `POST /api/tasks/{id}/deploy` → run dict `{id, task_id, user_id, status, preview_url, root_node_id, created_at}`; status is `starting | running | waiting | paused | done | failed | stopped`
+- `GET /api/runs?user_id=&active=true`, `GET /api/runs/{id}`, `GET /api/tasks/{id}/run`
+- `POST /api/runs/{id}/pause | resume | stop`, `POST /api/runs/{id}/message {text}` (redirect the agent)
+- `GET /api/runs/{id}/log?after=` — `[{seq, node_id, kind, text, at}]`
+- `GET /api/tasks/{id}/tree?depth=N` → `{nodes: [AgentNode dict + "depth"]}`, all sources
+- `POST /api/agent-nodes/ingest {source, external_id, parent_external_id?, task_id?, project_id?, name, role?, goal?, summary?, status}` — lets Dots, Grok or any outside agent report its own spawned agents into the tree
+- `POST /api/tasks/{id}/share` → `{token}`; `GET /api/shared/{token}` → `{task, run, nodes}` without auth
+- Events: `run.updated` on `task:{id}`, `user:{id}`, `global`; `run.log` on `task:{id}`; `agent_node.upserted` via core
+- When an agent needs input: `ask_user(..., kind="agent_blocked", context={run_id, node_id})` and feed the answer back
+
+## Module: phone
+
+AgentPhone connector. Account has one UK number and about $24 credit, so every outbound action is counted against a daily cap.
+
+- Registers decision channels `sms` and `call`. Both respect the user's working hours; outside them the decision stays in-app only.
+- `POST /api/phone/webhook` — AgentPhone events, HMAC verified; an inbound SMS or call answer resolves the user's pending decision
+- `GET /api/phone/status` → `{number, agent_id, spent_today_usd, daily_cap_usd, enabled}`
+- `POST /api/phone/test {user_id, mode: "sms"|"call"}`
+- Settings come from `core.config.settings.agentphone_*`
+
+## Frontend
+
+Talks to `VITE_API_URL` (default `http://localhost:8000`). One `EventSource` per page on the topics it shows; apply events to local state instead of refetching.
