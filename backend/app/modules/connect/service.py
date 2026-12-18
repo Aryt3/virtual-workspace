@@ -6,8 +6,9 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
+from app.core import decisions
 from app.core.db import SessionLocal
-from app.core.models import User
+from app.core.models import Decision, Task, User, to_dict
 from app.modules.pa import channels as pa_channels
 from app.modules.pa import chat as pa_chat
 from app.modules.pa import llm as pa_llm
@@ -103,3 +104,47 @@ async def post_in_room(user: User, channel_id: str, text: str) -> dict:
     if not message:
         raise ConnectError(429, "The assistants have used up this room's message allowance")
     return message
+
+
+# ---- board and decisions -----------------------------------------------------------------------------
+
+
+def _task_brief(task: Task) -> dict:
+    return {key: value for key, value in to_dict(task).items()
+            if key in ("id", "project_id", "title", "description", "status", "required_expertise", "offered_to_id")}
+
+
+async def matching_tasks(user: User) -> dict:
+    """Unassigned tasks that need something the owner is good at, and offers waiting for the owner."""
+    mine = {skill.strip().lower() for skill in user.expertise or []}
+    async with SessionLocal() as session:
+        tasks = (await session.scalars(
+            select(Task).where(Task.assignee_id.is_(None), Task.status != "done").order_by(Task.created_at))).all()
+        offers = (await session.scalars(
+            select(Decision).where(Decision.user_id == user.id, Decision.kind == "task_offer",
+                                   Decision.status == "pending").order_by(Decision.created_at))).all()
+        by_id = {task.id: task for task in tasks}
+        matching = []
+        for task in tasks:
+            overlap = sorted(mine & {skill.strip().lower() for skill in task.required_expertise or []})
+            if overlap:
+                matching.append({**_task_brief(task), "matching_expertise": overlap})
+        pending = []
+        for offer in offers:
+            task = by_id.get((offer.context or {}).get("task_id")) or await session.get(
+                Task, (offer.context or {}).get("task_id") or "")
+            pending.append({"decision_id": offer.id, "question": offer.question, "options": offer.options,
+                            "task": _task_brief(task) if task else None})
+    return {"expertise": sorted(mine), "matching": matching, "offers": pending}
+
+
+async def answer_decision(user: User, decision_id: str, answer: str) -> dict:
+    """Relay the owner's answer to a question that is theirs. `via` records which assistant relayed it."""
+    async with SessionLocal() as session:
+        decision = await session.get(Decision, decision_id)
+    if not decision or decision.user_id != user.id:
+        raise ConnectError(404, "No such question for your owner")
+    data = await decisions.answer_decision(decision_id, answer.strip(), via=inbox.source(user))
+    if not data:
+        raise ConnectError(409, "That question was already answered or withdrawn")
+    return data

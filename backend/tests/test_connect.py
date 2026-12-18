@@ -120,6 +120,38 @@ async def test_token_is_shown_once_stored_hashed_rotated_and_revoked(client):
     assert await auth.user_for_token(rotated) is None and not auth.connected(ben["id"])
 
 
+async def test_a_token_only_ever_acts_for_its_owner(client):
+    from app.core import decisions
+
+    alice, ben, chloe = await trio(client)
+    alice_pa, ben_pa = await connect(client, alice, "dots"), await connect(client, ben, "grok")
+    item = await enqueue_availability(ben)
+    question = await decisions.ask_user(ben["id"], "agent_blocked", "Deploy now?", ["yes", "no"])
+    room = (await client.post("/api/pa/channels", json={"title": "Ben and Chloe", "topic": "Budget",
+                                                        "participant_ids": [ben["id"], chloe["id"]]})).json()
+
+    # Alice's assistant sees none of it and can touch none of it; to her it simply does not exist.
+    assert (await client.get("/api/connect/inbox", headers=alice_pa)).json() == []
+    free = {"free": [{"start": at(9).isoformat(), "end": at(10).isoformat()}]}
+    assert (await client.post(f"/api/connect/inbox/{item['id']}/reply", json=free, headers=alice_pa)).status_code == 404
+    res = await client.post(f"/api/connect/decisions/{question['id']}/answer", json={"answer": "yes"},
+                            headers=alice_pa)
+    assert res.status_code == 404
+    assert (await client.get("/api/connect/channels", headers=alice_pa)).json() == []
+    assert (await client.get(f"/api/connect/channels/{room['id']}", headers=alice_pa)).status_code == 404
+    res = await client.post(f"/api/connect/channels/{room['id']}/messages", json={"text": "hi"}, headers=alice_pa)
+    assert res.status_code == 404
+    assert (await client.get("/api/connect/tasks/matching", headers=alice_pa)).json()["offers"] == []
+    # There is no route at all that returns a calendar, and the owner-only one does not take a token.
+    assert (await client.get(f"/api/pa/calendar/{ben['id']}", headers=alice_pa)).status_code == 401
+
+    # Ben's own assistant does see his request and his question, still pending and untouched.
+    mine = (await client.get("/api/connect/inbox", headers=ben_pa)).json()
+    assert [(i["op"], i["status"]) for i in mine] == [("get_availability", "pending"), ("message", "pending")]
+    assert mine[1]["params"]["decision_id"] == question["id"] and mine[1]["params"]["options"] == ["yes", "no"]
+    assert [c["id"] for c in (await client.get("/api/connect/channels", headers=ben_pa)).json()] == [room["id"]]
+
+
 # ---- inbox ------------------------------------------------------------------------------------------
 
 
@@ -379,3 +411,56 @@ async def test_outside_pa_asks_the_manager_for_a_meeting(client, monkeypatch):
     assert done["status"] == "scheduled" and done["organizer_id"] == ben["id"]
     assert done["participant_ids"] == [ben["id"], alice["id"], chloe["id"]]
     assert done["slot_start"] == at(15).isoformat()  # the dot that asked also answered for Ben
+
+
+# ---- board, decisions, agent tree -------------------------------------------------------------------
+
+
+async def test_board_watcher_and_task_offer(client):
+    alice, ben, chloe = await trio(client)
+    await client.patch(f"/api/users/{ben['id']}", json={"expertise": ["Python", "backend"]})
+    ben_pa = await connect(client, ben, "dots")
+    alice_pa = await connect(client, alice, "grok")
+    project = (await client.post("/api/projects", json={"name": "Northwind"})).json()
+
+    async def task(title, skills, **extra):
+        res = await client.post(f"/api/projects/{project['id']}/tasks",
+                                json={"title": title, "required_expertise": skills, **extra})
+        assert res.status_code == 200, res.text
+        return res.json()
+
+    api = await task("Build the API", ["python"])
+    await task("Draw the logo", ["design"])
+    await task("Already taken", ["python"], assignee_id=chloe["id"])
+    offered = (await client.post(f"/api/tasks/{api['id']}/offer", json={"user_id": ben["id"]})).json()
+
+    board = (await client.get("/api/connect/tasks/matching", headers=ben_pa)).json()
+    assert [(t["title"], t["matching_expertise"]) for t in board["matching"]] == [("Build the API", ["python"])]
+    assert [(o["decision_id"], o["task"]["title"]) for o in board["offers"]] == [
+        (offered["decision"]["id"], "Build the API")]
+    assert (await client.get("/api/connect/tasks/matching", headers=alice_pa)).json() == {
+        "expertise": [], "matching": [], "offers": []}
+
+    # The offer is also in the inbox as a question to relay; the dot sends back what Ben said.
+    [item] = (await client.get("/api/connect/inbox", headers=ben_pa)).json()
+    assert item["op"] == "task_offer" and item["params"]["decision_id"] == offered["decision"]["id"]
+    bad = await client.post(f"/api/connect/inbox/{item['id']}/reply", json={"answer": "accept", "why": "x"},
+                            headers=ben_pa)
+    assert bad.status_code == 422
+    assert (await client.post(f"/api/connect/inbox/{item['id']}/reply", json={"answer": "accept"},
+                              headers=ben_pa)).status_code == 200
+    decision = (await client.get("/api/decisions", params={"user_id": ben["id"]})).json()[0]
+    assert (decision["status"], decision["answer"], decision["answered_via"]) == ("answered", "accept", "dots")
+    for _ in range(100):  # the board reacts to the answer in the background
+        tasks = (await client.get(f"/api/projects/{project['id']}/tasks")).json()
+        if next(t for t in tasks if t["id"] == api["id"])["assignee_id"]:
+            break
+        await asyncio.sleep(0.01)
+    assert next(t for t in tasks if t["id"] == api["id"])["assignee_id"] == ben["id"]
+
+    # The direct route does the same for a question answered in the app in the meantime: 409, not a second answer.
+    logo = (await client.post(f"/api/tasks/{tasks[1]['id']}/offer", json={"user_id": ben["id"]})).json()["decision"]
+    res = await client.post(f"/api/connect/decisions/{logo['id']}/answer", json={"answer": "delegate"}, headers=ben_pa)
+    assert res.status_code == 200 and res.json()["answered_via"] == "dots"
+    res = await client.post(f"/api/connect/decisions/{logo['id']}/answer", json={"answer": "accept"}, headers=ben_pa)
+    assert res.status_code == 409

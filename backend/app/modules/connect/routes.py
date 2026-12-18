@@ -95,3 +95,23 @@ async def post_message(channel_id: str, body: MessageIn, user: PA) -> dict:
         return await service.post_in_room(user, channel_id, body.text)
     except service.ConnectError as exc:
         _raise(exc)
+
+
+# ---- board and decisions --------------------------------------------------------------------------
+
+
+class AnswerIn(BaseModel):
+    answer: str = Field(min_length=1)
+
+
+@router.get("/api/connect/tasks/matching")
+async def matching_tasks(user: PA) -> dict:
+    return await service.matching_tasks(user)
+
+
+@router.post("/api/connect/decisions/{decision_id}/answer")
+async def answer_decision(decision_id: str, body: AnswerIn, user: PA) -> dict:
+    try:
+        return await service.answer_decision(user, decision_id, body.answer)
+    except service.ConnectError as exc:
+        _raise(exc)
