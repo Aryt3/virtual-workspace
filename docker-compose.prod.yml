@@ -1,0 +1,62 @@
+# Production: Postgres, the backend and the built frontend, each published on localhost only.
+# A web server on the host (see deploy/nginx.conf) terminates HTTPS and sends /api and /mcp to the backend
+# and everything else to the frontend. See deploy/README.md.
+#
+#   docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+#
+# Required in .env: PUBLIC_URL (https://your.domain), POSTGRES_PASSWORD, SIGNUP_CODE, ANTHROPIC_API_KEY.
+name: virtual-workspace
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: workspace
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: workspace
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U workspace -d workspace"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://workspace:${POSTGRES_PASSWORD}@db:5432/workspace
+      DEV_MODE: "false"
+      SIGNUP_CODE: ${SIGNUP_CODE:?set SIGNUP_CODE in .env}
+      STARTER_PROJECT: ${STARTER_PROJECT:-true}
+      CORS_ORIGINS: '["${PUBLIC_URL:?set PUBLIC_URL in .env}"]'
+      PUBLIC_BASE_URL: ${PUBLIC_URL}
+      # Agent previews are published on this host interface; keep it private (localhost or a VPN address).
+      EXECUTION_PREVIEW_BIND: ${EXECUTION_PREVIEW_BIND:-127.0.0.1}
+      EXECUTION_PREVIEW_HOST: ${EXECUTION_PREVIEW_HOST:-localhost}
+    volumes:
+      # Agents run as sibling containers on the host. Whoever can sign in can run code there.
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8100}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${PUBLIC_URL}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8101}:80"
+    depends_on:
+      - backend
+
+volumes:
+  db-data:
