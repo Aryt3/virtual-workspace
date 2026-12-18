@@ -138,6 +138,18 @@ async def get_meeting(meeting_id: str) -> dict:
     return meeting
 
 
+@router.post("/api/pa/meetings/{meeting_id}/go-ahead")
+async def go_ahead(meeting_id: str, user: User = Depends(current_user)) -> dict:  # noqa: B008
+    """End a room-mode meeting's remark window now, so the manager proposes. Harmless when none is open."""
+    meeting = await service.get_meeting(meeting_id)
+    if not meeting:
+        raise HTTPException(404, "Meeting not found")
+    if user.id not in (*meeting["participant_ids"], meeting["organizer_id"]):
+        raise HTTPException(403, "Only people in this meeting can move it on")
+    await service.weigh_in(meeting_id, user.id, go_ahead=True)
+    return await service.get_meeting(meeting_id)
+
+
 # ---- shared channels --------------------------------------------------------------------------------
 
 

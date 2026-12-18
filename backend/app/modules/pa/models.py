@@ -55,6 +55,8 @@ class Meeting(Base):
     manager_node_id: Mapped[str | None] = mapped_column(String, nullable=True)
     mode: Mapped[str] = mapped_column(String, default="brokered")  # brokered | channel
     channel_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    # Set while a room-mode meeting waits for people to weigh in: {until, seconds, ready_user_ids}.
+    discussion: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
@@ -144,6 +146,7 @@ def meeting_dict(meeting: Meeting) -> dict:
         "manager_node_id": meeting.manager_node_id,
         "mode": meeting.mode,
         "channel_id": meeting.channel_id,
+        "discussion": meeting.discussion,
         "created_at": iso(meeting.created_at),
         "updated_at": iso(meeting.updated_at),
     }

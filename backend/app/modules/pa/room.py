@@ -114,7 +114,9 @@ async def _react(channel_id: str, user_id: str, text: str) -> None:
                 stance = await _stance(text, decision.question)
                 if stance != "unclear":
                     await decisions.answer_decision(decision.id, stance, via="channel")
-        return  # anything else is a remark the temporary manager reads before its next proposal
+        # Anything else is a remark the temporary manager reads before its next proposal.
+        await service.weigh_in(meeting["id"], user_id)
+        return
 
     async with SessionLocal() as session:
         users = {u.id: u for u in (await session.scalars(

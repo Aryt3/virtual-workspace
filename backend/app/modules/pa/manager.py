@@ -22,6 +22,7 @@ EVERYONE = "All PAs"
 PERMANENT = "Project manager"
 MAX_ROUNDS = 4  # proposals before giving up
 OPTIONS = 6  # candidates shown to the model per round
+OPTIONS_WITH_REMARKS = 40  # when people said what they prefer, the model needs the later slots too
 
 SYSTEM = (
     "You are a temporary meeting manager. You were created to schedule one meeting and you cannot see "
@@ -94,13 +95,17 @@ async def _run(req: MeetingRequest, pas: Sequence[PAHandle], io: ManagerIO) -> N
     if not remaining:
         await say(ME, EVERYONE, "There is no time in that window when everyone is free.", "note")
         return await _finish(req, pas, io, None, "no common free slot in the requested window", transcript)
+    # 3. In a shared room the people get a moment to say what they prefer; elsewhere this returns at once.
+    await io.discuss(len(remaining))
     await io.status("confirming")
 
-    # 3. Propose, and fall through to the next slot when someone declines.
+    # 4. Propose, and fall through to the next slot when someone declines.
     declined: list[str] = []
     for round_no in range(1, MAX_ROUNDS + 1):
         await io.node("running", f"Proposal {round_no}: choosing among {len(remaining)} common slots")
-        choice, message = await _choose(req, remaining[:OPTIONS], names, declined, await io.remarks())
+        remarks = await io.remarks()
+        shortlist = remaining[:OPTIONS_WITH_REMARKS if remarks else OPTIONS]
+        choice, message = await _choose(req, shortlist, names, declined, remarks)
         when = fmt_slot(choice.start, choice.end, tz)
         await say(ME, EVERYONE, f"Proposal {round_no}: {when}. {message}", "proposal")
         proposal = Proposal(meeting_id=req.meeting_id, title=req.title, start=choice.start, end=choice.end,

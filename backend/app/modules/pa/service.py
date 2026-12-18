@@ -3,7 +3,8 @@ that manager its only two things: PA handles to message and a place to record it
 
 import asyncio
 import logging
-from datetime import datetime
+import os
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 
@@ -28,7 +29,10 @@ from .types import (
 log = logging.getLogger(__name__)
 
 ACTIVE = ("collecting", "confirming")
+# Room mode: how long people have to say what they prefer before the manager proposes. 0 skips the wait.
+ROOM_WINDOW_SECONDS = float(os.environ.get("PA_ROOM_WINDOW_SECONDS", "20"))
 _tasks: dict[str, asyncio.Task] = {}
+_rooms: dict[str, "ChannelIO"] = {}  # meetings whose room is waiting for remarks right now
 
 
 def _topics(meeting: dict) -> list[str]:
@@ -109,6 +113,9 @@ class MeetingIO:
     async def remarks(self) -> list[str]:
         return []
 
+    async def discuss(self, options: int) -> None:
+        return None  # brokered: nobody else is listening
+
 
 class ChannelIO(MeetingIO):
     """ManagerIO for channel mode: the manager's own messages are also posted in the room. PAs post their
@@ -117,6 +124,10 @@ class ChannelIO(MeetingIO):
     def __init__(self, meeting: dict, node_id: str, names: dict[str, str]):
         super().__init__(meeting, node_id)
         self.channel_id, self.names = meeting["channel_id"], names
+        self.since = datetime.fromisoformat(meeting["created_at"])
+        self._ready: set[str] = set()
+        self._go = asyncio.Event()
+        self._until, self._seconds = "", 0.0
 
     async def log(self, sender: str, to: str, text: str, kind: str = "message") -> None:
         await super().log(sender, to, text, kind)
@@ -132,6 +143,60 @@ class ChannelIO(MeetingIO):
                 .limit(10)
             )
             return [f"{self.names.get(m.from_user_id, 'Someone')}: {m.text}" for m in reversed(rows.all())]
+
+    async def discuss(self, options: int) -> None:
+        """The point of a room: before the first proposal, the people in it get a short window to say what
+        they prefer. It ends when the time is up, when every participant has posted, or on "go ahead"."""
+        seconds = ROOM_WINDOW_SECONDS
+        if seconds <= 0:
+            return
+        async with SessionLocal() as session:  # whoever already spoke while the PAs were answering
+            spoke = await session.scalars(
+                select(ChannelMessage.from_user_id).where(
+                    ChannelMessage.channel_id == self.channel_id, ChannelMessage.from_kind == "human",
+                    ChannelMessage.at >= self.since)
+            )
+            self._ready = set(spoke.all()) & set(self.names)
+        if self._ready >= set(self.names):
+            return
+        _rooms[self.meeting_id] = self
+        try:
+            times = "1 time works" if options == 1 else f"{options} times work"
+            await self.log(
+                manager.ME, manager.EVERYONE,
+                f"Everyone's free time is in and {times} for all of you. If you have a preference, say it here: "
+                f"I will propose in {seconds:g} seconds, or sooner once everyone has spoken.", "note",
+            )
+            await self.node("running", "Waiting for remarks in the room before proposing")
+            self._until, self._seconds = (now() + timedelta(seconds=seconds)).isoformat(), seconds
+            await self._publish_window()
+            try:
+                await asyncio.wait_for(self._go.wait(), seconds)
+            except TimeoutError:
+                pass
+        finally:
+            _rooms.pop(self.meeting_id, None)
+            await self._update(discussion=None)
+
+    async def _publish_window(self) -> None:
+        await self._update(discussion={"until": self._until, "seconds": self._seconds,
+                                       "ready_user_ids": sorted(self._ready)})
+
+    async def heard(self, user_id: str, go_ahead: bool = False) -> None:
+        """Someone posted in the room during the window, or pressed "go ahead"."""
+        if user_id in self.names and user_id not in self._ready:
+            self._ready.add(user_id)
+            if self._until and not self._go.is_set():
+                await self._publish_window()
+        if go_ahead or self._ready >= set(self.names):
+            self._go.set()
+
+
+async def weigh_in(meeting_id: str, user_id: str, go_ahead: bool = False) -> None:
+    """A person spoke in a meeting's room, or asked the manager to go ahead. No-op when no window is open."""
+    io = _rooms.get(meeting_id)
+    if io:
+        await io.heard(user_id, go_ahead)
 
 
 class PAAgent:

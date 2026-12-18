@@ -59,7 +59,7 @@ def test_manager_code_path_cannot_reach_a_calendar():
 
     public = lambda proto: {n for n, v in vars(proto).items() if callable(v) and not n.startswith("_")}
     assert public(PAHandle) == {"get_availability", "propose", "confirm", "notify"}  # its only tools
-    assert public(ManagerIO) == {"log", "status", "node", "remember", "remarks"}
+    assert public(ManagerIO) == {"log", "status", "node", "remember", "remarks", "discuss"}
     assert not any("calendar" in name.lower() or "event" in name.lower() for name in vars(manager))
 
 

@@ -41,9 +41,10 @@ async def client(tmp_path):
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
     """No model calls: every pa test runs on the deterministic fallbacks."""
-    from app.modules.pa import adapters, llm
+    from app.modules.pa import adapters, llm, service
 
     monkeypatch.setattr(llm, "ENABLED", False)
+    monkeypatch.setattr(service, "ROOM_WINDOW_SECONDS", 0)  # room mode proposes at once unless a test opens it
     monkeypatch.setattr(adapters, "CONFIRM_TIMEOUT", 5.0)
 
 

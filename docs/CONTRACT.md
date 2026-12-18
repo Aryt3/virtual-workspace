@@ -62,6 +62,7 @@ Personal assistants and meeting scheduling. The manager agent has no calendar to
   - `POST /api/pa/channels/{id}/messages {text}` — a human posts as themselves (`X-User-Id`); PAs and the manager then react
   - `POST /api/pa/meetings` accepts `mode: "brokered" | "channel"` (default `brokered`); `channel` runs the scheduling as a conversation in a new channel and sets `channel_id` on the meeting
   - Events: `channel.message` (data = message dict + `channel_id`) and `channel.updated` on `user:{id}` of each participant, `project:{id}`, `global`
+  - Room-mode meetings wait for the people before the first proposal: once every PA has posted free time, the manager says so in the room and waits `PA_ROOM_WINDOW_SECONDS` (env, default 20; 0 skips the wait). While it waits the meeting carries `discussion: {until, seconds, ready_user_ids}` (else `null`), published with `meeting.updated`. The wait ends when the time is up, when every participant has posted in the room, or on `POST /api/pa/meetings/{id}/go-ahead` (participants and the organizer; returns the meeting; a no-op when nothing is waiting).
 - Decision kind `meeting_confirm`, options `["confirm","decline"]`, context `{meeting_id}`
 - Records the temporary manager and each PA it talks to as `AgentNode`s (`source="pa"`)
 

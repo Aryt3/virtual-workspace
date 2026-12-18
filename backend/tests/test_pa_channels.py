@@ -1,5 +1,6 @@
 # ruff: noqa: F811  (the `client` fixture is imported from test_pa_support, then named as a parameter)
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 from test_pa_support import (  # noqa: F401  (client and offline are fixtures)
     add_event,
@@ -186,3 +187,91 @@ async def test_offline_resolve_and_agent_message_cap(client, monkeypatch):
     assert done["status"] == "scheduled"  # the scheduling itself does not depend on the room
     messages = (await client.get(f"/api/pa/channels/{done['channel_id']}")).json()["messages"]
     assert len(messages) == 4
+
+
+async def window_open(client, meeting: dict) -> dict:
+    """Wait until the manager has opened the room for remarks."""
+    for _ in range(500):
+        current = (await client.get(f"/api/pa/meetings/{meeting['id']}")).json()
+        if current["discussion"]:
+            return current
+        await asyncio.sleep(0.01)
+    raise AssertionError("the remark window never opened")
+
+
+async def test_room_waits_for_people_before_proposing(client, monkeypatch):
+    from app.core import events
+    from app.modules.pa import service
+
+    monkeypatch.setattr(service, "ROOM_WINDOW_SECONDS", 30)
+    users = await trio(client)
+    stream = events.subscribe([f"user:{users[0]['id']}"])
+    first = asyncio.ensure_future(anext(stream))
+    await asyncio.sleep(0)
+    meeting = await start_meeting(client, users, mode="channel")
+    waiting = await window_open(client, meeting)
+
+    # Free time is in, nothing is proposed yet, and the state the UI counts down from is published.
+    assert waiting["status"] == "collecting" and waiting["slot_start"] is None
+    kinds = [e["kind"] for e in waiting["log"]]
+    assert kinds.count("availability") == 3 and "proposal" not in kinds and kinds[-1] == "note"
+    window = waiting["discussion"]
+    assert window["seconds"] == 30 and window["ready_user_ids"] == []
+    assert datetime.fromisoformat(window["until"]) > datetime.now(UTC) + timedelta(seconds=20)
+    room = (await client.get(f"/api/pa/channels/{meeting['channel_id']}")).json()
+    assert room["messages"][-1]["from_kind"] == "manager" and "30 seconds" in room["messages"][-1]["text"]
+    seen = [await first]
+    while not seen[-1]["data"].get("discussion"):
+        seen.append(await asyncio.wait_for(anext(stream), 5))
+    await stream.aclose()
+    assert seen[-1]["type"] == "meeting.updated"
+
+    # Speaking in the room marks that person as heard, but two others have not spoken: still waiting.
+    await say(client, meeting["channel_id"], users[2], "After 15:00 would be better for me.")
+    current = (await client.get(f"/api/pa/meetings/{meeting['id']}")).json()
+    assert current["discussion"]["ready_user_ids"] == [users[2]["id"]] and current["status"] == "collecting"
+
+    # "Go ahead" is for people in the meeting only, and ends the wait at once.
+    url = f"/api/pa/meetings/{meeting['id']}/go-ahead"
+    outsider = (await client.post("/api/users", json={"name": "Zed", "email": "zed@example.com"})).json()
+    assert (await client.post(url, headers={"X-User-Id": outsider["id"]})).status_code == 403
+    assert (await client.post(url)).status_code == 401
+    assert (await client.post("/api/pa/meetings/nope/go-ahead", headers={"X-User-Id": users[0]["id"]})).status_code == 404
+    assert (await client.post(url, headers={"X-User-Id": users[0]["id"]})).status_code == 200
+    done = await asyncio.wait_for(service.wait(meeting["id"]), timeout=5)  # far sooner than the 30 s window
+    assert done["status"] == "scheduled" and done["discussion"] is None
+    again = await client.post(url, headers={"X-User-Id": users[0]["id"]})  # nothing to move on any more
+    assert again.status_code == 200 and again.json()["status"] == "scheduled"
+
+
+async def test_room_window_ends_when_everyone_spoke_or_time_is_up(client, monkeypatch):
+    from app.modules.pa import manager, service
+
+    heard = []
+    choose = manager._choose
+
+    async def spy(req, options, names, declined, remarks):
+        heard.append((list(remarks), len(options)))
+        return await choose(req, options, names, declined, remarks)
+
+    monkeypatch.setattr(manager, "_choose", spy)
+    monkeypatch.setattr(service, "ROOM_WINDOW_SECONDS", 30)
+    users = await trio(client)
+    meeting = await start_meeting(client, users, mode="channel")
+    await window_open(client, meeting)
+    for user in users:
+        await say(client, meeting["channel_id"], user, f"{user['name']} here, any time is fine.")
+    done = await asyncio.wait_for(service.wait(meeting["id"]), timeout=5)
+    assert done["status"] == "scheduled" and done["discussion"] is None
+    # The manager chose with all three remarks in hand, and with more than the usual shortlist to honour them.
+    assert [r.split(":")[0] for r in heard[0][0]] == ["Alice", "Ben", "Chloe"]
+    assert heard[0][1] > manager.OPTIONS
+
+    # Nobody says anything: the window closes by itself.
+    monkeypatch.setattr(service, "ROOM_WINDOW_SECONDS", 0.2)
+    quiet = await start_meeting(client, users, mode="channel", title="Quiet one",
+                                window_start=at(0, day=1).isoformat(), window_end=at(0, day=2).isoformat())
+    done = await asyncio.wait_for(service.wait(quiet["id"]), timeout=5)
+    assert done["status"] == "scheduled" and done["discussion"] is None
+    assert any("0.2 seconds" in e["text"] for e in done["log"])
+    assert heard[-1][0] == []  # remarks made in another meeting's room are not this one's
