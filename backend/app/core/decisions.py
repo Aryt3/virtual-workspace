@@ -63,11 +63,13 @@ async def ask_user(
 
 async def wait_for_answer(decision_id: str, timeout: float | None = None) -> str | None:
     """Block until the decision is answered. Returns the answer, or None on timeout."""
+    # Register before reading, so an answer that lands during the read still wakes us.
+    future = _waiters.setdefault(decision_id, asyncio.get_running_loop().create_future())
     async with SessionLocal() as session:
         decision = await session.get(Decision, decision_id)
         if decision and decision.status == "answered":
+            _waiters.pop(decision_id, None)
             return decision.answer
-    future = _waiters.setdefault(decision_id, asyncio.get_running_loop().create_future())
     try:
         return await asyncio.wait_for(asyncio.shield(future), timeout)
     except TimeoutError:
