@@ -115,9 +115,9 @@ Never show developer copy to users ("module isn't running"). Empty states: centr
 ## shadcn component map
 
 - Shell: Sidebar, Breadcrumb, DropdownMenu, Command (⌘K), Sonner, Tooltip, Sheet (PA chat).
-- Board: Card, Badge, Avatar, DropdownMenu, Popover + Command, Dialog, Skeleton.
-- Task view: Resizable, Tabs, ToggleGroup, HoverCard, ScrollArea, Textarea, AlertDialog (Stop).
+- Board: Card, Badge, DropdownMenu, Popover + Command, Dialog, Skeleton.
+- Task view: Resizable, Tabs, ToggleGroup, HoverCard, Textarea, AlertDialog (Stop).
 - Inbox: Badge, Button, Popover + Command, Input.
-- Meetings: Dialog, ToggleGroup, RadioGroup, Calendar + Popover (date range).
+- Meetings: Dialog, ToggleGroup, Calendar + Popover (date range).
 - One segmented control (`SegmentedControl` in `components/app`, an outline ToggleGroup, grey fill on the selected value) for every switch between a few views or values: Day/Week, My week/Team, All/Active, HTTPS/MCP, the meeting duration (`DurationToggle`). Tabs are only for panels of content (the task inspector).
-- Settings: Input, Select, Switch, RadioGroup cards, Progress, AlertDialog, Table.
+- Settings: Input, Select, Switch, radio cards (`ChoiceCards`), Progress, AlertDialog, Table.
