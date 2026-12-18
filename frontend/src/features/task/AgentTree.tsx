@@ -318,7 +318,8 @@ function TreeCanvas({ nodes, selectedId, onSelect, needsLabel = NEEDS_YOU, ref }
           </div>
         </Panel>
 
-        <Panel position="top-right" className="m-3">
+        {/* Leaves room for the depth control on a narrow canvas; the chips wrap instead of covering it. */}
+        <Panel position="top-right" className="m-3 max-w-[calc(100%-15rem)]">
           <ul className="flex flex-wrap justify-end gap-1.5" aria-label="Agents by status">
             {STATUS_ORDER.filter((s) => counts.has(s)).map((s) => {
               const n = counts.get(s)!.length;
