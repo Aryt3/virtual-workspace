@@ -1,0 +1,54 @@
+# Postgres, the backend API and the built frontend.
+#   cp .env.example .env   # fill in ANTHROPIC_API_KEY (and AGENTPHONE_* to enable SMS/calls)
+#   docker compose up --build
+# Frontend: http://localhost:${FRONTEND_PORT:-3000}   API: http://localhost:${BACKEND_PORT:-8000}
+#
+# The backend starts agent containers through the host's Docker socket (mounted below), so they run as
+# siblings on the host and their preview ports are published on the host. EXECUTION_PREVIEW_BIND is the host
+# interface those ports bind to and EXECUTION_PREVIEW_HOST the host name put in preview links.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: workspace
+      POSTGRES_PASSWORD: workspace
+      POSTGRES_DB: workspace
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U workspace -d workspace"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  backend:
+    build: ./backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://workspace:workspace@db:5432/workspace
+      CORS_ORIGINS: '["http://localhost:${FRONTEND_PORT:-3000}"]'
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+      EXECUTION_PREVIEW_BIND: ${EXECUTION_PREVIEW_BIND:-127.0.0.1}
+      EXECUTION_PREVIEW_HOST: ${EXECUTION_PREVIEW_HOST:-localhost}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:${BACKEND_PORT:-8000}
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - backend
+
+volumes:
+  db-data:
