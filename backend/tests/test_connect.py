@@ -464,3 +464,30 @@ async def test_board_watcher_and_task_offer(client):
     assert res.status_code == 200 and res.json()["answered_via"] == "dots"
     res = await client.post(f"/api/connect/decisions/{logo['id']}/answer", json={"answer": "accept"}, headers=ben_pa)
     assert res.status_code == 409
+
+
+
+async def test_reported_sub_agents_join_the_tree_under_their_owners_pa(client):
+    from app.core.db import SessionLocal
+    from app.core.models import AgentNode
+
+    alice, ben, _ = await trio(client)
+    ben_pa, alice_pa = await connect(client, ben, "dots"), await connect(client, alice, "grok")
+    # Sub-agents the dot reports land in the tree under Ben's dot, whatever source or owner it claims.
+    reported = await client.post("/api/connect/agents", headers=ben_pa, json={
+        "external_id": "researcher-1", "name": "Calendar reader", "status": "running", "summary": "Reading"})
+    assert reported.status_code == 200, reported.text
+    child = await client.post("/api/connect/agents", headers=ben_pa, json={
+        "external_id": "researcher-2", "parent_external_id": "researcher-1", "name": "Helper", "status": "done"})
+    await client.post("/api/connect/agents", headers=alice_pa, json={
+        "external_id": "researcher-1", "name": "Alice's own", "status": "failed"})  # same id, other owner
+    bad = await client.post("/api/connect/agents", headers=ben_pa, json={
+        "external_id": "x", "name": "x", "status": "dancing"})
+    assert bad.status_code == 422
+    async with SessionLocal() as session:
+        nodes = {n.id: n for n in (await session.scalars(select(AgentNode))).all()}
+    node, sub = nodes[reported.json()["id"]], nodes[child.json()["id"]]
+    assert (node.source, node.owner_user_id, node.status, node.name) == ("dots", ben["id"], "running", "Calendar reader")
+    assert nodes[node.parent_id].name == "Ben's dot" and nodes[node.parent_id].source == "dots"
+    assert sub.parent_id == node.id and sub.owner_user_id == ben["id"]
+    assert sorted(n.source for n in nodes.values() if "researcher-1" in (n.external_id or "")) == ["dots", "grok"]

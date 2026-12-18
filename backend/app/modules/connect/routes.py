@@ -97,11 +97,24 @@ async def post_message(channel_id: str, body: MessageIn, user: PA) -> dict:
         _raise(exc)
 
 
-# ---- board and decisions --------------------------------------------------------------------------
+# ---- board, decisions, agent tree --------------------------------------------------------------------
 
 
 class AnswerIn(BaseModel):
     answer: str = Field(min_length=1)
+
+
+class AgentIn(BaseModel):
+    external_id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    status: str
+    role: str | None = None
+    goal: str | None = None
+    summary: str | None = None
+    parent_external_id: str | None = None
+    request_id: str | None = None
+    task_id: str | None = None
+    project_id: str | None = None
 
 
 @router.get("/api/connect/tasks/matching")
@@ -113,5 +126,13 @@ async def matching_tasks(user: PA) -> dict:
 async def answer_decision(decision_id: str, body: AnswerIn, user: PA) -> dict:
     try:
         return await service.answer_decision(user, decision_id, body.answer)
+    except service.ConnectError as exc:
+        _raise(exc)
+
+
+@router.post("/api/connect/agents")
+async def report_agent(body: AgentIn, user: PA) -> dict:
+    try:
+        return await service.report_agent(user, **body.model_dump())
     except service.ConnectError as exc:
         _raise(exc)

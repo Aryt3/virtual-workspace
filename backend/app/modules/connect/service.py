@@ -7,14 +7,16 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 
 from app.core import decisions
+from app.core.agent_tree import upsert_node
 from app.core.db import SessionLocal
-from app.core.models import Decision, Task, User, to_dict
+from app.core.models import NODE_STATUSES, AgentNode, Decision, Task, User, to_dict
 from app.modules.pa import channels as pa_channels
 from app.modules.pa import chat as pa_chat
 from app.modules.pa import llm as pa_llm
 from app.modules.pa.models import ChannelMessage, iso
 
 from . import inbox
+from .models import InboxItem
 
 
 class ConnectError(Exception):
@@ -148,3 +150,50 @@ async def answer_decision(user: User, decision_id: str, answer: str) -> dict:
     if not data:
         raise ConnectError(409, "That question was already answered or withdrawn")
     return data
+
+
+# ---- agent tree --------------------------------------------------------------------------------------
+
+
+async def report_agent(user: User, *, external_id: str, name: str, status: str, role: str | None = None,
+                       goal: str | None = None, summary: str | None = None, parent_external_id: str | None = None,
+                       request_id: str | None = None, task_id: str | None = None,
+                       project_id: str | None = None) -> dict:
+    """An agent the outside assistant spawned, put into the workspace's tree.
+
+    Runs the execution module's ingest logic with `source` and owner forced from the token. Ids are
+    namespaced per owner, so one assistant can never overwrite another's nodes.
+    """
+    from fastapi import HTTPException
+
+    from app.modules.execution.routes import IngestIn, ingest_node
+
+    if status not in NODE_STATUSES:
+        raise ConnectError(422, f"status must be one of {', '.join(NODE_STATUSES)}")
+    fields = {"source": inbox.source(user), "external_id": f"{user.id}:{external_id}", "name": name,
+              "status": status, "role": role, "goal": goal, "summary": summary, "task_id": task_id,
+              "project_id": project_id,
+              "parent_external_id": f"{user.id}:{parent_external_id}" if parent_external_id else None}
+    body = IngestIn(**{key: value for key, value in fields.items() if value is not None})
+    try:
+        async with SessionLocal() as session:
+            node = await ingest_node(body, session, x_user_id=user.id)
+    except HTTPException as exc:
+        raise ConnectError(exc.status_code, exc.detail) from None
+    if not node["parent_id"] and not parent_external_id:
+        # No parent of its own: hang it under the node of the request it works on, else under the PA itself.
+        parent_id = None
+        if request_id:
+            async with SessionLocal() as session:
+                item = await session.scalar(select(InboxItem).where(InboxItem.id == request_id,
+                                                                    InboxItem.user_id == user.id))
+            parent_id = item.node_id if item else None
+        parent_id = parent_id or await inbox.standing_node(user)
+        async with SessionLocal() as session:
+            parent = await session.get(AgentNode, parent_id)
+        if parent and parent.id != node["id"]:
+            adopt = {"parent_id": parent.id}
+            if not node["project_id"] and parent.project_id:
+                adopt["project_id"] = parent.project_id
+            node = await upsert_node(node["id"], **adopt)
+    return node
