@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api, isMissing } from "../api/client";
 import { keys, useUsers } from "../api/hooks";
 import type { PaKind, User } from "../api/types";
+import { ConnectPanel } from "../components/ConnectPanel";
 import { Avatar } from "../components/ui";
 import { useMe } from "../session";
 
@@ -33,6 +34,7 @@ export function SettingsPage() {
         <ProfileForm key={me.id + me.created_at} me={me} />
         <div className="settings-side">
           <PhoneStatusPanel />
+          <ConnectPanel />
           <section className="panel">
             <h2>Team</h2>
             <ul className="team">
