@@ -8,7 +8,7 @@
  * To remove: delete src/mock/ and the two imports of "../mock" (api/client.ts, live/useLive.tsx).
  */
 import { ApiError, getToken } from "../api/client";
-import type { AgentNode, Channel, ChannelMessage, Decision, LiveEvent, Meeting, Run, Task } from "../api/types";
+import type { AgentNode, CalendarEvent, Channel, ChannelMessage, Decision, LiveEvent, Meeting, Run, Task } from "../api/types";
 import { makeFixtures } from "./fixtures";
 
 const FLAG = "workbench.mock";
@@ -351,13 +351,35 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
       busy[uid] = [];
       for (let day = new Date(start); day < end; day = new Date(day.getTime() + 86400_000)) {
         for (const [h, len] of [[9 + (i % 3), 1], [13 + ((i * 2) % 3), 1.5]]) {
-          const s = new Date(day);
+          const s = new Date(day.getTime() + 12 * 3600_000); // noon of the asked day, whatever zone the window was cut in
           s.setUTCHours(h, 0, 0, 0);
           busy[uid].push({ start: s.toISOString(), end: new Date(s.getTime() + len * 3600_000).toISOString() });
         }
       }
     });
     return out({ start: start.toISOString(), end: end.toISOString(), busy });
+  }
+  if ((r = m(/^\/api\/pa\/calendar\/([^/]+)$/))) {
+    // Owner only, like the real route.
+    if (r[1] !== me) throw new ApiError(403, "A calendar is visible to its owner only", path);
+    const [from, to] = [Date.parse(params.get("start") ?? "") || 0, Date.parse(params.get("end") ?? "") || Infinity];
+    return out(d.calendar.filter((e) => e.user_id === me && Date.parse(e.end) > from && Date.parse(e.start) < to));
+  }
+  if ((r = m(/^\/api\/pa\/calendar\/([^/]+)\/events$/)) && method === "POST") {
+    if (r[1] !== me) throw new ApiError(403, "A calendar is visible to its owner only", path);
+    const e: CalendarEvent = {
+      id: nid("ev"),
+      user_id: me,
+      title: String(b.title),
+      start: new Date(String(b.start)).toISOString(),
+      end: new Date(String(b.end)).toISOString(),
+      attendees: (b.attendees as string[]) ?? [],
+      notes: String(b.notes ?? ""),
+      source: "user",
+      meeting_id: null,
+    };
+    d.calendar.push(e);
+    return out(e);
   }
   if (path === "/api/pa/meetings" && method === "GET") return out(d.meetings);
   if (path === "/api/pa/meetings" && method === "POST") return out(requestMeeting(b));
@@ -402,8 +424,26 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
   if (path === "/api/phone/status") return out(d.phone);
   if (path === "/api/phone/test") return out({ ok: true });
 
+  // connect: the outside-assistant token and paste-in text (settings)
+  if (path === "/api/connect/instructions") {
+    const kind = params.get("kind") ?? d.users.find((u) => u.id === me)?.pa_kind ?? "dots";
+    const product = kind === "grok" ? "Grok Bot" : kind === "dots" ? "dot" : "assistant";
+    const text = (how: string) => `You are being connected to a team workspace as the personal assistant of your owner.\n\n${how}\nToken: <YOUR_TOKEN>\n\nCheck the inbox, answer availability requests with free slots only, and never share event details.`;
+    return out({ kind, product, base_url: "https://workspace.example", mcp_url: "https://workspace.example/mcp", token_placeholder: "<YOUR_TOKEN>", token: mockConnectToken, http: text("Base URL: https://workspace.example/api/connect"), mcp: text("MCP server: https://workspace.example/mcp") });
+  }
+  if (path === "/api/connect/token") {
+    if (method === "POST") {
+      mockConnectToken = { active: true, hint: "Mock", created_at: now(), last_used_at: null };
+      return out({ token: "wsp_sample_token_for_mock_mode_onlyMock", ...mockConnectToken });
+    }
+    if (method === "DELETE") mockConnectToken = { active: false, hint: null, created_at: null, last_used_at: null };
+    return out(mockConnectToken);
+  }
+
   notFound(path);
 }
+
+let mockConnectToken: { active: boolean; hint: string | null; created_at: string | null; last_used_at: string | null } = { active: false, hint: null, created_at: null, last_used_at: null };
 
 function managerSays(c: Channel, text: string) {
   const msg: ChannelMessage = { id: nid("cm"), from_kind: "manager", from_user_id: null, text, at: now(), channel_id: c.id };
@@ -515,6 +555,10 @@ function requestMeeting(b: Record<string, unknown>): Meeting {
     mode,
     channel_id: null,
     log: [],
+    // what the calendar needs to draw the request across the days being searched
+    duration_minutes: Number(b.duration_minutes) || undefined,
+    window_start: b.window_start as string | undefined,
+    window_end: b.window_end as string | undefined,
   };
   if (mode === "channel") {
     const c: Channel = { id: nid("c"), title: mt.title, topic: `Find ${b.duration_minutes} minutes for “${mt.title}”.`, status: "open", participant_ids: ids, project_id: mt.project_id ?? null, messages: [] };

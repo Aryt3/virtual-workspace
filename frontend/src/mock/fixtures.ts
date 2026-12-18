@@ -1,6 +1,7 @@
 // DEV-ONLY sample data for ?mock=1. Deterministic so two windows start from the same state.
 import type {
   AgentNode,
+  CalendarEvent,
   Channel,
   Decision,
   Meeting,
@@ -278,6 +279,9 @@ export function makeFixtures() {
       project_id: project.id,
       mode: "channel",
       channel_id: "c-golive",
+      duration_minutes: 20,
+      window_start: "2026-12-18T08:00:00Z",
+      window_end: "2026-12-21T16:00:00Z",
       log: [],
     },
     {
@@ -339,7 +343,45 @@ export function makeFixtures() {
     enabled: true,
   };
 
-  return { users, projects: [project], tasks, nodes, runs, logs, decisions, meetings, channels, memory, phone };
+  return { users, projects: [project], tasks, nodes, runs, logs, decisions, meetings, channels, memory, phone, calendar: makeCalendar("u-mara") };
+}
+
+// ---- calendar: Mara's own events, five weeks of weekdays around T0 (Vienna winter time, UTC+1) ----------
+
+const CALENDAR_EXTRAS: [title: string, hour: number, minutes: number, attendees?: string[]][][] = [
+  [["Halden weekly", 10, 60, ["Halden Ferry Co."]], ["Focus: checkout flow", 14, 120]],
+  [["1:1 with Jonas", 11, 30, ["Jonas Feld"]], ["Accessibility clinic", 15, 45]],
+  [["Design review: seat map", 10, 60, ["Jonas Feld", "Aiko Brandt"]], ["Dentist", 16, 60]],
+  [["Sprint planning", 9.75, 75], ["Payments sync", 14.5, 30, ["Aiko Brandt"]]],
+  [["Focus: vehicle picker", 10, 90], ["Demo prep", 15, 60]],
+];
+
+function makeCalendar(userId: string): CalendarEvent[] {
+  const out: CalendarEvent[] = [];
+  const add = (day: number, title: string, hour: number, minutes: number, attendees: string[] = []) => {
+    const start = day + (hour - 1) * 3_600_000; // Vienna is UTC+1 in winter
+    out.push({
+      id: `ev-${out.length + 1}`,
+      user_id: userId,
+      title,
+      start: new Date(start).toISOString(),
+      end: new Date(start + minutes * 60_000).toISOString(),
+      attendees,
+      notes: title.startsWith("Focus") ? "Phone off. Only the checkout branch." : "",
+      source: "seed",
+      meeting_id: null,
+    });
+  };
+  const first = Date.parse("2026-12-07T00:00:00Z"); // a Monday
+  for (let i = 0; i < 35; i++) {
+    const weekday = i % 7;
+    if (weekday > 4) continue;
+    const day = first + i * 86_400_000;
+    add(day, "Team standup", 9.5, 15);
+    add(day, "Lunch", 12.5, 45);
+    for (const [title, hour, minutes, attendees] of CALENDAR_EXTRAS[(weekday + Math.floor(i / 7)) % 5]) add(day, title, hour, minutes, attendees);
+  }
+  return out;
 }
 
 const PREVIEW =
