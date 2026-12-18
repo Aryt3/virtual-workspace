@@ -377,6 +377,8 @@ function CardBody({ task, users, agents, overlay }: { task: Task; users: Map<ID,
 
 function CardMenu({ task, users }: { task: Task; users: Map<ID, User> }) {
   const [open, setOpen] = useState(false);
+  // The column scrolls, so it would clip an absolutely placed menu; place it against the viewport instead.
+  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const applyTask = useApplyTask();
   const me = useMe();
   const ref = useRef<HTMLDivElement>(null);
@@ -399,8 +401,13 @@ function CardMenu({ task, users }: { task: Task; users: Map<ID, User> }) {
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const shut = (e: Event) => !ref.current?.contains(e.target as Node) && setOpen(false);
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("scroll", shut, true); // a fixed menu would float away from its card
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("scroll", shut, true);
+    };
   }, [open]);
   const ranked = candidates.data
     ? candidates.data.map((c) => ({ u: c.user, score: c.overlap, load: c.open_tasks, delegated: c.delegated }))
@@ -409,7 +416,16 @@ function CardMenu({ task, users }: { task: Task; users: Map<ID, User> }) {
         .sort((a, b) => b.score - a.score);
   return (
     <div className="card-menu" ref={ref} onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-      <button className="icon-btn" aria-label="Offer this task" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button
+        className="icon-btn"
+        aria-label="Offer this task"
+        aria-expanded={open}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setAt({ top: Math.min(r.bottom + 4, window.innerHeight - 340), left: Math.max(8, Math.min(r.right - 250, window.innerWidth - 258)) });
+          setOpen((o) => !o);
+        }}
+      >
         <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden>
           <circle cx="3" cy="8" r="1.5" fill="currentColor" />
           <circle cx="8" cy="8" r="1.5" fill="currentColor" />
@@ -417,7 +433,7 @@ function CardMenu({ task, users }: { task: Task; users: Map<ID, User> }) {
         </svg>
       </button>
       {open && (
-        <div className="menu" role="menu">
+        <div className="menu" role="menu" style={at ? { position: "fixed", top: at.top, left: at.left, right: "auto" } : undefined}>
           <button role="menuitem" onClick={() => offer.mutate(undefined)} disabled={offer.isPending}>
             <b>Auto-match</b>
             <span>Offer to the best expertise match</span>
