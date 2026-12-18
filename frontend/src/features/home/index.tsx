@@ -1,7 +1,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { api } from "@/api/client";
-import { keys, useActiveRuns, useInbox, useUsers } from "@/api/hooks";
+import { activeAgents, agentsInRuns, keys, useActiveRuns, useInbox, useUsers } from "@/api/hooks";
 import type { AgentNode, Run } from "@/api/types";
 import { formatDate, PageHeader, StatusDot, UserAvatarGroup } from "@/components/app";
 import { cn } from "@/lib/utils";
@@ -41,7 +41,7 @@ export function HomePage() {
         nodes,
         title: tasks.data?.find((t) => t.id === run.task_id)?.title ?? null,
         needsMe: asking.has(run.id) || asking.has(run.task_id),
-        working: working(run, nodes),
+        working: activeAgents(run),
       };
     })
     // What needs me first, then my own runs, then the newest.
@@ -58,7 +58,7 @@ export function HomePage() {
         <UserAvatarGroup users={[me, ...team.filter((u) => u.id !== me.id)]} size={24} max={6} />
         <span className="ml-2 flex items-center gap-2 text-13 text-foreground-secondary">
           {agentCount > 0 ? <StatusDot status="running" /> : <span className="size-2 rounded-full bg-status-pending" aria-hidden />}
-          <span className="tabular-nums">{agentCount === 0 ? "No agents running" : `${agentCount} ${agentCount === 1 ? "agent" : "agents"} running`}</span>
+          <span className="tabular-nums">{agentsInRuns(active) || "No agents at work"}</span>
         </span>
       </PageHeader>
 
@@ -94,10 +94,4 @@ function Column({ count, title, attention, children }: { count: number | null; t
 /** A task's tree can hold earlier runs' agents: keep the ones of this run (container agents carry `meta.run_id`). */
 function runNodes(run: Run, nodes: AgentNode[]): AgentNode[] {
   return nodes.filter((n) => !n.meta?.run_id || n.meta.run_id === run.id);
-}
-
-function working(run: Run, nodes: AgentNode[]): number {
-  if (run.status === "paused") return 0;
-  const busy = nodes.filter((n) => n.status === "running" || n.status === "waiting").length;
-  return Math.max(busy, run.status === "starting" || run.status === "running" ? 1 : 0);
 }

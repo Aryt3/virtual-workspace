@@ -547,6 +547,7 @@ function deploy(taskId: string, userId: string): Run {
     const child: AgentNode = { ...root, id: nid("n"), parent_id: root.id, source: "docker", name: "Planner", role: "planner", goal: "Break the task into steps.", summary: "Drafting a plan.", created_at: now(), updated_at: now() };
     d.nodes.push(child);
     emit("agent_node.upserted", child);
+    emit("run.updated", run); // the run carries its agent counts, like the backend's
   }, 1500);
   return run;
 }

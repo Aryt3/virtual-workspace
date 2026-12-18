@@ -1,10 +1,10 @@
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "@/api/client";
-import { isActiveRun, keys, useActiveRuns, useApplyTask, useUsers } from "@/api/hooks";
-import type { AgentNode, ID, PaKind, TreeResponse, User } from "@/api/types";
+import { activeAgents, isActiveRun, keys, useActiveRuns, useApplyTask, useUsers } from "@/api/hooks";
+import type { ID, PaKind, User } from "@/api/types";
 import { dayKey, EmptyState, formatHours, formatTime, PageActions, PageHeader, SourceIcon, StatusDot, UserAvatar, zoneLabel } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,7 +17,6 @@ import { useCurrentProject, useMe } from "@/session";
 
 const PA_SOURCE: Record<PaKind, string> = { builtin: "pa", dots: "dots", grok: "grok" };
 const paLabel = (kind: PaKind) => PA_KINDS.find((k) => k.value === kind)?.label ?? kind;
-const treeKey = (taskId: ID) => ["team", "tree", taskId] as const;
 
 /** Minutes since midnight on the clock of `tz`, read from the one formatter. */
 function clockMinutes(now: number, tz: string): number {
@@ -29,7 +28,6 @@ const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.
 /** /team: who is on the project, what they are good at, when they work, and what is on their plate right now. */
 export function TeamPage() {
   const me = useMe();
-  const qc = useQueryClient();
   const { project } = useCurrentProject();
   const pid = project?.id;
   const users = useUsers();
@@ -37,31 +35,18 @@ export function TeamPage() {
   const tasks = useQuery({ queryKey: keys.tasks(pid ?? ""), queryFn: () => api.tasks(pid!), enabled: !!pid, staleTime: 0 });
   const applyTask = useApplyTask();
 
-  // Agents at work, per person: the live agents in the tree of each of their active runs.
+  // Active agents per person: the same count as Home and the sidebar, from each of their active runs.
   const active = useMemo(() => (runs.data ?? []).filter((r) => isActiveRun(r) && (!pid || !r.project_id || r.project_id === pid)), [runs.data, pid]);
-  const trees = useQueries({
-    queries: active.map((r) => ({ queryKey: treeKey(r.task_id), queryFn: () => api.tree(r.task_id), staleTime: 0 })),
-  });
   useLive([pid && `project:${pid}`], (e) => {
     if ((e.type === "task.created" || e.type === "task.updated") && e.data.project_id === pid) applyTask(e.data);
     if (e.type === "task.deleted" && e.data.project_id === pid) applyTask(e.data, true);
-    if (e.type === "agent_node.upserted" && e.data.task_id) {
-      const node: AgentNode = e.data;
-      qc.setQueryData<TreeResponse>(treeKey(node.task_id!), (t) => (t ? { nodes: [...t.nodes.filter((n) => n.id !== node.id), node] } : t));
-    }
   });
 
   const agentsOf = useMemo(() => {
     const map = new Map<ID, number>();
-    active.forEach((run, i) => {
-      const nodes = trees[i]?.data?.nodes;
-      // Until the tree has loaded, the run itself counts as one agent at work.
-      const count = nodes ? nodes.filter((n) => n.status === "running" || n.status === "waiting").length : 1;
-      map.set(run.user_id, (map.get(run.user_id) ?? 0) + count);
-    });
+    for (const run of active) map.set(run.user_id, (map.get(run.user_id) ?? 0) + activeAgents(run));
     return map;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, trees.map((t) => t.dataUpdatedAt).join(",")]);
+  }, [active]);
 
   const openTasksOf = useMemo(() => {
     const map = new Map<ID, number>();
@@ -104,7 +89,7 @@ export function TeamPage() {
               <Th>Local time</Th>
               <Th>Assistant</Th>
               <Th className="text-right">Open tasks</Th>
-              <Th className="pr-3 text-right">Running agents</Th>
+              <Th className="pr-3 text-right">Active agents</Th>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -183,7 +168,7 @@ function PersonRow({ person, isMe, now, openTasks, agents }: { person: User; isM
           ""
         ) : agents > 0 ? (
           <span className="inline-flex items-center justify-end gap-1.5">
-            <StatusDot status="running" label={`${agents} running`} />
+            <StatusDot status="running" label={`${agents} active`} />
             {agents}
           </span>
         ) : (

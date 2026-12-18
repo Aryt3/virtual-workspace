@@ -16,7 +16,7 @@ export interface RunCard {
   title: string | null;
   /** One of my pending decisions comes from this run. */
   needsMe: boolean;
-  /** Agents running or waiting right now. */
+  /** Active agents (`activeAgents`): running or waiting on a person right now. */
   working: number;
 }
 
@@ -85,7 +85,15 @@ function RunCardView({ card, owner }: { card: RunCard; owner: User | undefined }
   const counts = ORDER.map((tone) => [tone, tones.filter((t) => t === tone).length] as const).filter(([, n]) => n > 0);
   const summary = counts.map(([tone, n]) => `${n} ${TONE_WORD[tone]}`).join(", ");
   const failed = tones.filter((t) => t === "failed").length;
-  const short = [`${nodes.length} ${nodes.length === 1 ? "agent" : "agents"}`, card.working > 0 && card.working < nodes.length ? `${card.working} active` : null, failed ? `${failed} failed` : null].filter(Boolean).join(" · ");
+  // The same count as the header and the sidebar: active agents, then how many the run has in all.
+  const total = run.agent_count ?? nodes.length;
+  const short = [
+    card.working > 0 ? `${card.working} ${card.working === 1 ? "agent" : "agents"} active` : statusInfo(run.status).label,
+    total > card.working ? `${total} in all` : null,
+    failed ? `${failed} failed` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   // An agent is asking: me when the question is in my inbox, otherwise the person who started the run.
   const waiting = needsMe || run.status === "waiting";
   const line = run.status === "failed" ? run.error : lead?.summary || lead?.goal;
@@ -112,7 +120,7 @@ function RunCardView({ card, owner }: { card: RunCard; owner: User | undefined }
             ))}
           </span>
         )}
-        <span className="min-w-0 truncate text-xs text-muted-foreground tabular-nums">{nodes.length ? short : statusInfo(run.status).label}</span>
+        <span className="min-w-0 truncate text-xs text-muted-foreground tabular-nums">{short}</span>
         <time dateTime={run.created_at} className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
           {formatDuration(run.created_at)}
         </time>

@@ -114,6 +114,27 @@ export function useAnswerDecision(decision: Decision) {
 export const isActiveRun = (r: Pick<Run, "status"> | null | undefined) =>
   !!r && !["done", "failed", "stopped"].includes(r.status);
 
+/**
+ * The one count of agents shown outside the tree: the agents of a run that are active right now, which means
+ * running or waiting on a person. Queued, paused, finished and failed agents are not active. It reads the run's
+ * own `agent_counts`, which `run.updated` keeps current, so no tree has to be loaded. A run that is starting or
+ * running always has its lead at work, also before the first count arrives.
+ */
+export function activeAgents(run: Pick<Run, "status" | "agent_counts">): number {
+  if (!isActiveRun(run) || run.status === "paused") return 0;
+  const counts = run.agent_counts ?? {};
+  const busy = (counts.running ?? 0) + (counts.waiting ?? 0);
+  return Math.max(busy, run.status === "starting" || run.status === "running" ? 1 : 0);
+}
+
+/** "7 agents in 2 runs": active agents first, and runs called runs. Empty when no run is active. */
+export function agentsInRuns(runs: Pick<Run, "status" | "agent_counts">[]): string {
+  const live = runs.filter(isActiveRun);
+  if (live.length === 0) return "";
+  const agents = live.reduce((sum, r) => sum + activeAgents(r), 0);
+  return `${agents} ${agents === 1 ? "agent" : "agents"} in ${live.length} ${live.length === 1 ? "run" : "runs"}`;
+}
+
 /** Every active run, across users. */
 export function useActiveRuns() {
   return useQuery({ queryKey: keys.projectRuns, queryFn: () => api.runs(undefined, true) });

@@ -15,7 +15,7 @@ import { Plus, Sparkles, SquareKanban } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/api/client";
-import { firstName, keys, sortByPosition, useActiveRuns, useApplyTask, useUserMap } from "@/api/hooks";
+import { activeAgents, firstName, keys, sortByPosition, useActiveRuns, useApplyTask, useUserMap } from "@/api/hooks";
 import { TASK_STATUSES, type ID, type Run, type Task, type TaskStatus, type User } from "@/api/types";
 import { EmptyState, PageActions, PageHeader } from "@/components/app";
 import { Button } from "@/components/ui/button";
@@ -154,10 +154,11 @@ export function Board({ projectId }: { projectId: ID }) {
   const active = list.find((t) => t.id === activeId);
   const offers = list.filter((t) => t.offered_to_id).length;
   const running = [...agents.values()].reduce((sum, a) => sum + a.agents, 0);
+  const runCount = agents.size;
   const summary = [
     `${list.length} ${list.length === 1 ? "task" : "tasks"}`,
     offers > 0 ? `${offers} offered` : null,
-    running > 0 ? `${running} ${running === 1 ? "agent" : "agents"} at work` : null,
+    running > 0 ? `${running} ${running === 1 ? "agent" : "agents"} in ${runCount} ${runCount === 1 ? "run" : "runs"}` : null,
   ].filter(Boolean);
 
   return (
@@ -249,10 +250,9 @@ function useTaskAgents(tasks: Task[], users: Map<ID, User>): Map<ID, TaskAgents>
   taskIds.forEach((id, i) => {
     const run = byTask.get(id)!;
     const nodes = trees[i]?.data?.nodes ?? [];
-    const working = nodes.filter((n) => n.status === "running" || n.status === "waiting").length;
     const asking = run.status === "waiting" || nodes.some((n) => n.status === "waiting" && n.meta?.activity !== "Paused" && run.status !== "paused");
     // The question goes to whoever started the run.
-    out.set(id, { status: run.status, agents: working, asking, askingUser: run.user_id === me.id ? undefined : firstName(users.get(run.user_id)) });
+    out.set(id, { status: run.status, agents: activeAgents(run), asking, askingUser: run.user_id === me.id ? undefined : firstName(users.get(run.user_id)) });
   });
   return out;
 }

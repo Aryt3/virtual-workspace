@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronsUpDown, LogOut, Search, Settings } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "@/api/client";
-import { keys, useActiveRuns, useInbox } from "@/api/hooks";
+import { activeAgents, keys, useActiveRuns, useInbox } from "@/api/hooks";
 import { StatusDot, UserAvatar } from "@/components/app";
 import {
   DropdownMenu,
@@ -45,6 +45,8 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
 
   const pending = inbox.data ?? [];
   const active = (runs.data ?? []).filter((r) => !project || !r.project_id || r.project_id === project.id);
+  // The badge on Agents counts active agents, like Home's header; the list below it shows the runs.
+  const agentCount = active.reduce((sum, r) => sum + activeAgents(r), 0);
   // Mine first, then the rest of the team's; five at most.
   const shown = [...active].sort((a, b) => Number(b.user_id === me.id) - Number(a.user_id === me.id)).slice(0, 5);
   const asking = new Set(pending.flatMap((d) => [d.context.run_id, d.context.task_id]).filter(Boolean));
@@ -104,7 +106,7 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
         <SidebarGroup>
           <SidebarGroupLabel>Project</SidebarGroupLabel>
           <SidebarGroupContent>
-            <SidebarMenu>{NAV_PROJECT.map((n) => item(n, n.to === "/agents" ? { count: active.length } : undefined))}</SidebarMenu>
+            <SidebarMenu>{NAV_PROJECT.map((n) => item(n, n.to === "/agents" ? { count: agentCount } : undefined))}</SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
         {shown.length > 0 && (
