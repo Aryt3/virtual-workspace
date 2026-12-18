@@ -1,9 +1,7 @@
 import { ChevronLeft, ChevronRight, Lock, Plus } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { toast } from "sonner";
-import type { Meeting } from "@/api/types";
-import { PageActions } from "@/components/app";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { PageActions, RequestMeetingDialog } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -13,10 +11,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useMe } from "@/session";
 import { useMyMeetings } from "./data";
 import { MyWeek } from "./MyWeek";
-import { RequestMeetingDialog, type MeetingDraft } from "./RequestMeetingDialog";
-import { TeamDay } from "./TeamDay";
+import { TeamDay, type MeetingDraft } from "./TeamDay";
 import { useNow } from "./TimeGrid";
-import { addDays, dayToPickerDate, isDay, longDayLabel, pickerDateToDay, rangeLabel, today, weekNumber, weekStart, zoned, type Day } from "./zone";
+import { addDays, dayToPickerDate, isDay, longDayLabel, pickerDateToDay, rangeLabel, today, weekNumber, weekStart, type Day } from "./zone";
 
 type View = "mine" | "team";
 type Span = "day" | "week";
@@ -75,26 +72,16 @@ export function CalendarPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [update, step, view]);
 
-  const { meetings, apply } = useMyMeetings(me);
+  const { meetings } = useMyMeetings(me);
   const [dialog, setDialog] = useState<{ open: boolean; draft: MeetingDraft | null }>({ open: false, draft: null });
-
-  const onCreated = (meeting: Meeting) => {
-    apply(meeting);
-    setDialog({ open: false, draft: null });
-    // Bring the days being searched into view, so the request can be watched turning into a slot.
-    if (meeting.window_start) {
-      const start = zoned(meeting.window_start, tz).day;
-      if (start < first || start > addDays(first, days - 1)) update({ date: start });
-    }
-    toast("Finding a time", {
-      description: `The PAs are comparing free slots for “${meeting.title}”.`,
-      action: (
-        <Button asChild size="sm" variant="outline" className="ml-auto">
-          <Link to={`/meetings?meeting=${meeting.id}`}>Watch</Link>
-        </Button>
-      ),
-    });
-  };
+  // A dragged band prefills the shared dialog: the people in the columns and exactly that window.
+  const defaults = useMemo(
+    () =>
+      dialog.draft
+        ? { participantIds: dialog.draft.participantIds, windowStart: new Date(dialog.draft.start).toISOString(), windowEnd: new Date(dialog.draft.end).toISOString() }
+        : undefined,
+    [dialog.draft],
+  );
 
   const [jump, setJump] = useState(false);
   const label = span === "week" ? rangeLabel(first, addDays(first, 6)) : longDayLabel(first);
@@ -179,7 +166,7 @@ export function CalendarPage() {
         <TeamDay me={me} day={first} now={now} meetings={meetings} requesting={dialog.open ? dialog.draft : null} onRequest={(draft) => setDialog({ open: true, draft })} />
       )}
 
-      <RequestMeetingDialog open={dialog.open} onOpenChange={(open) => setDialog((d) => ({ ...d, open }))} draft={dialog.draft} onCreated={onCreated} />
+      <RequestMeetingDialog open={dialog.open} onOpenChange={(open) => setDialog((d) => ({ ...d, open }))} defaults={defaults} />
     </div>
   );
 }

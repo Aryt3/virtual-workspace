@@ -3,16 +3,22 @@ import { Lock } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api } from "@/api/client";
 import { firstName, keys, useInbox, useUsers } from "@/api/hooks";
-import type { Meeting, User } from "@/api/types";
+import type { ID, Meeting, User } from "@/api/types";
 import { formatHours, UserAvatar, zoneLabel } from "@/components/app";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { BusyBlock, CollectingChip, EventBlock, HoldBlock, MeetingBlock } from "./blocks";
 import { clipToDay, dayBounds, splitMine, useMyEvents } from "./data";
-import type { MeetingDraft } from "./RequestMeetingDialog";
 import { TimeGrid, type AllDayItem, type GridBlock, type GridColumn, type GridSelection } from "./TimeGrid";
 import { atZone, intersectSpans, mergeSpans, offsetLabel, subtractSpans, toHHMM, workingSpans, zoned, type Day, type Span } from "./zone";
 
 const QUARTER = 15 * 60_000;
+
+/** A band dragged where everyone is free: the window to search, as instants, and who is in the columns. */
+export interface MeetingDraft {
+  start: number;
+  end: number;
+  participantIds: ID[];
+}
 
 interface Props {
   me: User;

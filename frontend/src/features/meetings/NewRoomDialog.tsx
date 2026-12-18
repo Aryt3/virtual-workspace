@@ -4,13 +4,12 @@ import { useNavigate } from "react-router-dom";
 import { api } from "@/api/client";
 import { keys, useUsers } from "@/api/hooks";
 import type { Channel, ID } from "@/api/types";
+import { FormField as Field, PeoplePicker } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useCurrentProject, useMe } from "@/session";
-import { PeoplePicker } from "./PeoplePicker";
-import { Field } from "./RequestMeetingDialog";
 
 /** A free-standing room: people, their PAs and the manager settle one question in the open. */
 export function NewRoomDialog({ open, onOpenChange }: { open: boolean; onOpenChange(open: boolean): void }) {

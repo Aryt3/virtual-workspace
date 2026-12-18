@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import { firstName } from "@/api/hooks";
 import type { ID, User } from "@/api/types";
-import { UserAvatar } from "@/components/app";
+import { UserAvatar } from "./user-avatar";
 import { cn } from "@/lib/utils";
 
 /** Pick several people by their avatars. */

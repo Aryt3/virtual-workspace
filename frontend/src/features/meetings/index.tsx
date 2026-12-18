@@ -5,7 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { keys, useInbox, useUserMap } from "@/api/hooks";
 import type { Channel, ID, Meeting } from "@/api/types";
-import { EmptyState, formatRange, PageActions, StatusBadge, UserAvatarGroup } from "@/components/app";
+import { EmptyState, formatRange, PageActions, RequestMeetingDialog, StatusBadge, UserAvatarGroup } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLive } from "@/live/useLive";
@@ -13,7 +13,6 @@ import { cn } from "@/lib/utils";
 import { useCurrentProject, useMe } from "@/session";
 import { MeetingDetail, RoomDetail } from "./Detail";
 import { NewRoomDialog } from "./NewRoomDialog";
-import { RequestMeetingDialog } from "./RequestMeetingDialog";
 import { addMessage, useRoom } from "./Room";
 
 type Item = { kind: "meeting"; id: ID; at: string; meeting: Meeting } | { kind: "room"; id: ID; at: string; room: Channel };

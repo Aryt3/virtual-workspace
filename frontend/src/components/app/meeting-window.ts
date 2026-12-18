@@ -1,4 +1,4 @@
-import { dayKey, formatDate, formatTime } from "@/components/app";
+import { dayKey, formatDate, formatTime } from "@/lib/time";
 
 /*
  * Days for the "window" of a meeting request. A day is a "YYYY-MM-DD" key in the signed-in user's time zone

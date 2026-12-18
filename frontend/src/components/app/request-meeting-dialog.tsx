@@ -6,16 +6,17 @@ import { useNavigate } from "react-router-dom";
 import { api } from "@/api/client";
 import { keys, useUsers } from "@/api/hooks";
 import type { ID, Meeting, MeetingMode } from "@/api/types";
-import { ChoiceCards, type ChoiceCardOption } from "@/components/app";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { dayKey, formatRange } from "@/lib/time";
 import { useCurrentProject, useMe } from "@/session";
-import { PeoplePicker } from "./PeoplePicker";
-import { addDays, dayLabel, fromPicker, today, toPicker, windowOf } from "./window";
+import { ChoiceCards, type ChoiceCardOption } from "./form-controls";
+import { addDays, dayLabel, fromPicker, today, toPicker, windowOf } from "./meeting-window";
+import { PeoplePicker } from "./people-picker";
 
 const DURATIONS = [15, 30, 45, 60];
 const MODES: ChoiceCardOption<MeetingMode>[] = [
@@ -30,6 +31,12 @@ export interface MeetingDefaults {
   /** Day keys ("YYYY-MM-DD") in the user's time zone. */
   from?: string;
   to?: string;
+  /**
+   * An exact window to search, as ISO instants: a band dragged on the team calendar. It wins over `from`/`to`
+   * until the user picks other days. Without `duration`, the longest standard length that fits is preselected.
+   */
+  windowStart?: string;
+  windowEnd?: string;
   mode?: MeetingMode;
 }
 
@@ -44,8 +51,9 @@ export function rememberMeeting(qc: ReturnType<typeof useQueryClient>, m: Meetin
 }
 
 /**
- * "Request a meeting". On submit it opens the new meeting, so whoever is watching sees it negotiate live.
- * Self-contained: any screen can mount it (the calendar does, with a prefilled window).
+ * "Request a meeting", the one dialog for it. On submit it opens the new meeting, so whoever is watching
+ * sees it negotiate live. Self-contained: any screen can mount it (the meetings page does as is, the calendar
+ * with the people and the window of a dragged band as `defaults`).
  */
 export function RequestMeetingDialog({ open, onOpenChange, defaults }: { open: boolean; onOpenChange(open: boolean): void; defaults?: MeetingDefaults }) {
   const me = useMe();
@@ -60,21 +68,27 @@ export function RequestMeetingDialog({ open, onOpenChange, defaults }: { open: b
   const [ids, setIds] = useState<ID[]>([me.id]);
   const [mode, setMode] = useState<MeetingMode>("brokered");
   const [range, setRange] = useState<{ from: string; to: string }>(() => ({ from: today(), to: addDays(today(), 6) }));
+  // The exact window of a dragged band, until the user picks days instead.
+  const [exact, setExact] = useState<{ start: string; end: string } | null>(null);
   const [picking, setPicking] = useState(false);
   // Start from the defaults each time the dialog opens.
   useEffect(() => {
     if (!open) return;
+    const band = defaults?.windowStart && defaults.windowEnd ? { start: defaults.windowStart, end: defaults.windowEnd } : null;
+    const fits = band ? (Date.parse(band.end) - Date.parse(band.start)) / 60_000 : 0;
     setTitle(defaults?.title ?? "");
-    setDuration(defaults?.duration ?? 30);
+    setDuration(defaults?.duration ?? (band ? ([...DURATIONS].reverse().find((d) => d <= fits) ?? DURATIONS[0]) : 30));
     setIds(defaults?.participantIds ?? [me.id]);
     setMode(defaults?.mode ?? "brokered");
-    setRange({ from: defaults?.from ?? today(), to: defaults?.to ?? defaults?.from ?? addDays(today(), 6) });
+    setExact(band);
+    const from = defaults?.from ?? (band ? dayKey(band.start) : today());
+    setRange({ from, to: defaults?.to ?? (band ? dayKey(Date.parse(band.end) - 1) : defaults?.from ? from : addDays(today(), 6)) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const create = useMutation({
     mutationFn: () => {
-      const w = windowOf(range.from, range.to);
+      const w = exact ?? windowOf(range.from, range.to);
       return api.requestMeeting({ title: title.trim(), duration_minutes: duration, participant_ids: ids, window_start: w.start, window_end: w.end, project_id: project?.id, mode });
     },
     onSuccess: (m) => {
@@ -119,7 +133,7 @@ export function RequestMeetingDialog({ open, onOpenChange, defaults }: { open: b
                 <PopoverTrigger asChild>
                   <Button type="button" variant="outline" className="w-full justify-start font-normal">
                     <CalendarDays className="text-muted-foreground" strokeWidth={1.5} />
-                    <span className="truncate">{range.from === range.to ? dayLabel(range.from) : `${dayLabel(range.from)} – ${dayLabel(range.to)}`}</span>
+                    <span className="truncate">{exact ? formatRange(exact.start, exact.end) : range.from === range.to ? dayLabel(range.from) : `${dayLabel(range.from)} – ${dayLabel(range.to)}`}</span>
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent align="start" className="w-auto p-0">
@@ -132,6 +146,7 @@ export function RequestMeetingDialog({ open, onOpenChange, defaults }: { open: b
                     disabled={{ before: toPicker(today()) }}
                     onSelect={(next: DateRange | undefined) => {
                       if (!next?.from) return;
+                      setExact(null);
                       setRange({ from: fromPicker(next.from), to: fromPicker(next.to ?? next.from) });
                     }}
                   />
