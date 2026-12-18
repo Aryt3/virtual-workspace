@@ -1,25 +1,45 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { AgentsPage } from "@/features/agents";
 import { SetupPage } from "@/features/auth/Setup";
 import { SignInPage } from "@/features/auth/SignIn";
 import { SignUpPage } from "@/features/auth/SignUp";
+import { CalendarPage } from "@/features/calendar";
+import { KitPage } from "@/features/dev";
+import { HomePage } from "@/features/home";
+import { TeamPage } from "@/features/team";
 import { setTimeZone } from "@/lib/time";
-import { SessionProvider, useSession } from "@/session";
+import { ProjectProvider, SessionProvider, useSession } from "@/session";
+import { AppShell } from "@/shell/AppShell";
 
+/*
+ * Routes. One page component per feature folder; the shell wraps everything behind sign-in.
+ *   /shared/:token   read-only task view, no login, no shell
+ *   /sign-in, /sign-up, then first-run setup
+ *   everything else  inside the shell
+ */
 export function App() {
   return (
-    <SessionProvider>
-      <Gate />
-    </SessionProvider>
+    <Routes>
+      <Route
+        path="*"
+        element={
+          <SessionProvider>
+            <Gate />
+          </SessionProvider>
+        }
+      />
+    </Routes>
   );
 }
 
 function Gate() {
-  const { me, loading, needsSetup, signOut } = useSession();
+  const { me, loading, needsSetup } = useSession();
   const location = useLocation();
+  // Before any page renders, so every time on screen is in the user's zone.
   setTimeZone(me?.timezone);
 
-  if (loading) return null;
+  if (loading) return <Boot />;
   if (!me)
     return (
       <Routes>
@@ -29,13 +49,36 @@ function Gate() {
       </Routes>
     );
   if (needsSetup) return <SetupPage />;
-  // The shell and the screens come back in the next commits.
+
+  const from = (location.state as { from?: string } | null)?.from;
   return (
-    <div className="flex h-svh flex-col items-center justify-center gap-3">
-      <p className="text-sm">Signed in as {me.name}</p>
-      <Button variant="outline" onClick={signOut}>
-        Sign out
-      </Button>
+    <ProjectProvider>
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route index element={<HomePage />} />
+          <Route path="calendar" element={<CalendarPage />} />
+          <Route path="agents" element={<AgentsPage />} />
+          <Route path="team" element={<TeamPage />} />
+          <Route path="dev/kit" element={<KitPage />} />
+          {/* Signed in while on a signed-out page: go back to where the user was heading. */}
+          <Route path="sign-in" element={<Navigate to={from && !from.startsWith("/sign-") ? from : "/"} replace />} />
+          <Route path="sign-up" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </ProjectProvider>
+  );
+}
+
+function Boot() {
+  return (
+    <div className="flex h-svh" aria-busy aria-label="Loading">
+      <div className="w-60 shrink-0 border-r bg-subtle p-2">
+        <Skeleton className="h-10 w-full" />
+      </div>
+      <div className="flex-1 p-6">
+        <Skeleton className="h-7 w-64" />
+      </div>
     </div>
   );
 }
