@@ -8,15 +8,17 @@ import { ManagerMark } from "./timeline";
 
 const PA_KIND: Record<string, string> = { builtin: "Built-in assistant", dots: "Dots", grok: "Grok" };
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-const ranges = (n: number) => (n === 0 ? "No free time" : plural(n, "free range"));
+/** What was handed over, said calmly: where the free time is, not how many pieces it came in. */
+const freeTime = (shared: number, days: string[]) => (shared === 0 ? "No free time" : days.length === 1 ? `Free time on ${days[0]}` : days.length > 1 ? `Free time on ${days.length} days` : "Free time");
 
 /**
  * The product's central idea, made visible: the manager cannot see a calendar, and each PA hands over free
  * time and nothing else. One card for the manager, one per PA.
  */
 export function WhoKnowsWhat({ meeting, people, room = false, known, askedMe }: { meeting?: Meeting; people: User[]; room?: boolean; known?: PaFacts[]; askedMe?: string }) {
-  const facts: PaFacts[] = meeting ? paFacts(meeting, people) : (known ?? people.map((user) => ({ user, shared: null, standIn: null, answer: null })));
+  const facts: PaFacts[] = meeting ? paFacts(meeting, people) : (known ?? people.map((user) => ({ user, shared: null, days: [], standIn: null, answer: null })));
   const total = facts.reduce((n, f) => n + (f.shared ?? 0), 0);
+  const days = [...new Set(facts.flatMap((f) => f.days))];
   const answered = facts.filter((f) => f.shared !== null).length;
   return (
     <div className="grid content-start gap-3">
@@ -30,16 +32,16 @@ export function WhoKnowsWhat({ meeting, people, room = false, known, askedMe }: 
       <Card>
         <div className="flex items-center gap-2.5">
           <ManagerMark size={24} />
+          {/* The point of the card is what the manager cannot do, so that is its headline. */}
           <div className="min-w-0 flex-1">
-            <p className="text-13 font-medium">Manager</p>
-            <p className="text-xs text-muted-foreground">{meeting ? "For this meeting only" : "Keeps the room moving"}</p>
+            <p className="text-13 font-medium">No calendar access</p>
+            <p className="text-xs text-muted-foreground">Manager · {meeting ? "for this meeting only" : "keeps the room moving"}</p>
           </div>
           <CalendarOff className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden />
         </div>
         <Facts>
-          <Fact label="Calendars">No calendar access</Fact>
           <Fact label="Knows">
-            {answered > 0 ? `${ranges(total)} from ${plural(answered, "PA")}${room && !meeting ? ", and what is said here" : ""}` : room ? "What is said in the room" : <span className="text-muted-foreground">Nothing yet</span>}
+            {answered > 0 ? `${freeTime(total, days)} from ${plural(answered, "PA")}${room && !meeting ? ", and what is said here" : ""}` : room ? "What is said in the room" : <span className="text-muted-foreground">Nothing yet</span>}
           </Fact>
         </Facts>
       </Card>
@@ -63,7 +65,7 @@ export function WhoKnowsWhat({ meeting, people, room = false, known, askedMe }: 
           </div>
           <Facts>
             <Fact label="Shared">
-              {f.shared === null ? <span className="text-muted-foreground">{meeting ? "Nothing yet" : "Free time, when asked"}</span> : ranges(f.shared)}
+              {f.shared === null ? <span className="text-muted-foreground">{meeting ? "Nothing yet" : "Free time, when asked"}</span> : freeTime(f.shared, f.days)}
             </Fact>
             {f.answer && (
               <Fact label="Answer">

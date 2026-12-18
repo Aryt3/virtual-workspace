@@ -203,6 +203,8 @@ export interface PaFacts {
   user: User;
   /** Free ranges this PA handed over, or null while it has not answered. */
   shared: number | null;
+  /** The days that free time falls on ("Fri 18"), as far as the labels say. Empty when nothing was shared. */
+  days: string[];
   /** The owner's outside assistant was away, so the workspace calendar answered instead. */
   standIn: string | null;
   /** Its answer to the latest proposal. */
@@ -224,10 +226,16 @@ export function paFacts(meeting: Meeting, users: User[]): PaFacts[] {
       return {
         user,
         shared: availability ? (availability.ranges?.length ?? 0) + (availability.outside ?? 0) : null,
+        days: daysOf(availability?.ranges),
         standIn: note?.text ?? null,
         answer: reply ? (reply.accepted ? "accepted" : "declined") : lastProposal >= 0 && active ? "asked" : null,
       };
     });
+}
+
+/** A range chip reads "Fri 18 · 13:15–14:00": the part before the dot is its day. */
+function daysOf(ranges: Range[] | undefined): string[] {
+  return [...new Set((ranges ?? []).map((r) => r.label.split(" · ")[0]!.trim()).filter((d) => d && /\d/.test(d)))];
 }
 
 /** A free-standing room has no meeting log: what each PA shared is what it posted in the room. */
@@ -238,6 +246,7 @@ export function roomFacts(rows: Row[], people: User[]): PaFacts[] {
     return {
       user,
       shared: availability ? (availability.ranges?.length ?? 0) + (availability.outside ?? 0) : null,
+      days: daysOf(availability?.ranges),
       standIn: said.find((r) => /workspace calendar answers/i.test(r.text))?.text ?? null,
       answer: null,
     };
