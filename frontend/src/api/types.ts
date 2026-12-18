@@ -209,9 +209,10 @@ export interface MemoryEntry {
 }
 
 export interface PaChatReply {
-  // The contract does not pin the response shape; the client normalises to `reply`.
   reply: string;
-  meeting?: Meeting | null;
+  meeting_ids: ID[]; // meetings the PA started while answering
+  tools_used: string[];
+  at?: ISODate;
 }
 
 export type ChannelStatus = "open" | "resolved";

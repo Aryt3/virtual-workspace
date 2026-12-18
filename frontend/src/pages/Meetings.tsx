@@ -130,7 +130,7 @@ export function MeetingsPage() {
       </div>
 
       <div className="meet-side">
-        <PaChat />
+        <PaChat projectId={pid} />
         <ManagerMemory projectId={pid} />
       </div>
     </div>
@@ -506,15 +506,23 @@ function RoomMessage({ m, prev, users, meId }: { m: ChannelMessage; prev?: Chann
 
 // ---- my PA + manager memory ---------------------------------------------------------
 
-function PaChat() {
+function PaChat({ projectId }: { projectId?: ID }) {
   const me = useMe();
+  const qc = useQueryClient();
   const [text, setText] = useState("");
   const [log, setLog] = useState<{ who: "me" | "pa"; text: string }[]>([]);
   const end = useRef<HTMLDivElement>(null);
   const send = useMutation({
-    mutationFn: (msg: string) => api.paChat(msg),
+    mutationFn: (msg: string) => api.paChat(msg, projectId),
     onMutate: (msg) => setLog((l) => [...l, { who: "me", text: msg }]),
-    onSuccess: (r) => setLog((l) => [...l, { who: "pa", text: r.reply }]),
+    onSuccess: (r) => {
+      setLog((l) => [...l, { who: "pa", text: r.reply }]);
+      // The PA may have started meetings; their live events arrive too, this just makes sure the list has them.
+      if (r.meeting_ids?.length) {
+        qc.invalidateQueries({ queryKey: keys.meetings(projectId) });
+        qc.invalidateQueries({ queryKey: keys.channels(me.id) });
+      }
+    },
   });
   useEffect(() => {
     scrollToEnd(end.current);

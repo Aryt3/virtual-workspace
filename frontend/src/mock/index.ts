@@ -302,8 +302,8 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
     await delay(700);
     const msg = String(b.message ?? "").toLowerCase();
     if (msg.includes("meet") || msg.includes("call"))
-      return out({ reply: "I can set that up. Use the meeting form and I'll offer your free slots to the manager; nothing else from your calendar leaves me." });
-    return out({ reply: "Today you're free 13:00 to 15:00 and after 16:30. Your next commitment is the checkout review hold on Thursday." });
+      return out({ reply: "I can set that up. Use the meeting form and I'll offer your free slots to the manager; nothing else from your calendar leaves me.", meeting_ids: [], tools_used: [] });
+    return out({ reply: "Today you're free 13:00 to 15:00 and after 16:30. Your next commitment is the checkout review hold on Thursday.", meeting_ids: [], tools_used: [] });
   }
   if (path === "/api/pa/channels" && method === "GET") {
     const uid = params.get("user_id");

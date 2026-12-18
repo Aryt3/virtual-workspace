@@ -136,10 +136,8 @@ export const api = {
   meetings: (project_id?: ID) => request<Meeting[]>("GET", `/api/pa/meetings${q({ project_id })}`),
   meeting: (id: ID) => request<Meeting>("GET", `/api/pa/meetings/${id}`),
   requestMeeting: (body: MeetingIn) => request<Meeting>("POST", "/api/pa/meetings", body),
-  paChat: async (message: string): Promise<PaChatReply> => {
-    const raw = await request<unknown>("POST", "/api/pa/chat", { message });
-    return normalisePaReply(raw);
-  },
+  paChat: (message: string, project_id?: ID) =>
+    request<PaChatReply>("POST", "/api/pa/chat", { message, project_id }),
   memory: (projectId: ID) => request<MemoryEntry[]>("GET", `/api/projects/${projectId}/memory`),
   channels: (params: { project_id?: ID; user_id?: ID }) => request<Channel[]>("GET", `/api/pa/channels${q(params)}`),
   channel: (id: ID) => request<Channel>("GET", `/api/pa/channels/${id}`),
@@ -151,16 +149,5 @@ export const api = {
   phoneStatus: () => request<PhoneStatus>("GET", "/api/phone/status"),
   phoneTest: (user_id: ID, mode: "sms" | "call") => request<unknown>("POST", "/api/phone/test", { user_id, mode }),
 };
-
-/** The contract leaves the PA chat response open; accept {reply}, {text}, {message} or a plain string. */
-function normalisePaReply(raw: unknown): PaChatReply {
-  if (typeof raw === "string") return { reply: raw };
-  if (raw && typeof raw === "object") {
-    const r = raw as Record<string, unknown>;
-    const reply = [r.reply, r.text, r.message, r.answer].find((v) => typeof v === "string") as string | undefined;
-    return { reply: reply ?? JSON.stringify(raw), meeting: (r.meeting as Meeting | undefined) ?? null };
-  }
-  return { reply: "" };
-}
 
 export type { AgentNode };

@@ -1867,6 +1867,7 @@ input[aria-invalid="true"] {
   font-size: 0.9rem;
 }
 .pa-log li {
+  white-space: pre-wrap; /* PA replies come with line breaks */
   padding: 6px 9px;
   border-radius: var(--r);
   max-width: 90%;
