@@ -318,9 +318,6 @@ export function makeFixtures() {
       created_at: at(30),
       mode: "channel",
       channel_id: "c-golive",
-      duration_minutes: 20,
-      window_start: "2026-12-18T08:00:00Z",
-      window_end: "2026-12-21T16:00:00Z",
       // The manager is waiting for remarks: the countdown starts when the sample data loads.
       discussion: { until: new Date(Date.now() + 45_000).toISOString(), seconds: 45, ready_user_ids: ["u-tomasz"] },
       log: [
