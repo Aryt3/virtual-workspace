@@ -10,6 +10,7 @@ import functools
 import logging
 import shlex
 from dataclasses import dataclass, field
+from datetime import UTC
 
 from sqlalchemy import select
 
@@ -687,7 +688,7 @@ def log_dict(entry: ExecutionRunLog) -> dict:
         "node_id": entry.node_id,
         "kind": entry.kind,
         "text": entry.text,
-        "at": entry.at.isoformat() if entry.at else None,
+        "at": (entry.at if entry.at.tzinfo else entry.at.replace(tzinfo=UTC)).isoformat() if entry.at else None,
     }
 
 

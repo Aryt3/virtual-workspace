@@ -108,5 +108,8 @@ def to_dict(obj) -> dict:
     out = {}
     for col in obj.__table__.columns:
         val = getattr(obj, col.name)
-        out[col.name] = val.isoformat() if isinstance(val, datetime) else val
+        if isinstance(val, datetime):
+            # SQLite hands back naive datetimes; every stored datetime is UTC, so say so in the API.
+            val = (val if val.tzinfo else val.replace(tzinfo=UTC)).isoformat()
+        out[col.name] = val
     return out
