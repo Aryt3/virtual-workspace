@@ -101,7 +101,7 @@ function Board({ projectId }: { projectId: ID }) {
     const nodes = q.data?.nodes ?? [];
     agentsByTask.set(busy[i].id, {
       running: nodes.filter((n) => n.status === "running").length,
-      waiting: nodes.filter((n) => n.status === "waiting").length,
+      waiting: nodes.filter((n) => n.status === "waiting" && n.meta?.activity !== "Paused").length,
     });
   });
 

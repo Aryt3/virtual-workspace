@@ -16,6 +16,11 @@ import type { AgentNode, ID } from "../api/types";
 import { SourceBadge, Status, StatusIcon } from "./ui";
 
 const NODE_W = 236;
+
+/** Nodes have no "paused" status: a paused agent is `waiting` with activity "Paused". Show it as paused. */
+export function shownStatus(n: AgentNode): string {
+  return n.status === "waiting" && n.meta?.activity === "Paused" ? "paused" : n.status;
+}
 const NODE_H = 148;
 
 type TreeNodeData = { agent: AgentNode; hidden: number; selected: boolean };
@@ -115,7 +120,11 @@ function TreeInner({ nodes, selectedId, onSelect }: { nodes: AgentNode[]; select
     return () => clearTimeout(t);
   }, [visibleKey, flow]);
 
-  const counts = nodes.reduce<Record<string, number>>((acc, n) => ((acc[n.status] = (acc[n.status] ?? 0) + 1), acc), {});
+  const counts = nodes.reduce<Record<string, number>>((acc, n) => {
+    const st = shownStatus(n);
+    acc[st] = (acc[st] ?? 0) + 1;
+    return acc;
+  }, {});
 
   return (
     <div className="tree">
@@ -136,7 +145,7 @@ function TreeInner({ nodes, selectedId, onSelect }: { nodes: AgentNode[]; select
           </span>
         </label>
         <ul className="tree-counts" aria-label="Agents by status">
-          {(["running", "waiting", "pending", "done", "failed", "stopped"] as const)
+          {(["running", "waiting", "paused", "pending", "done", "failed", "stopped"] as const)
             .filter((s) => counts[s])
             .map((s) => (
               <li key={s} className={`st-${s}`}>
@@ -169,19 +178,20 @@ function TreeInner({ nodes, selectedId, onSelect }: { nodes: AgentNode[]; select
 
 function AgentNodeView({ data }: NodeProps<TreeNode>) {
   const a = data.agent;
+  const status = shownStatus(a);
   return (
-    <div className={`agent st-${a.status}${data.selected ? " agent-selected" : ""}`}>
+    <div className={`agent st-${status}${data.selected ? " agent-selected" : ""}`}>
       <Handle type="target" position={Position.Top} isConnectable={false} />
       <div className="agent-head">
-        <span className={`agent-status st-${a.status}`} title={a.status}>
-          <StatusIcon status={a.status} size={15} />
+        <span className={`agent-status st-${status}`} title={status}>
+          <StatusIcon status={status} size={15} />
         </span>
         <span className="agent-name">{a.name}</span>
         <SourceBadge source={a.source} />
       </div>
       <div className="agent-role">
         {a.role || "agent"}
-        <Status status={a.status} />
+        <Status status={status} />
       </div>
       <dl className="agent-text">
         <dt>Goal</dt>
