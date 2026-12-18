@@ -1,3 +1,4 @@
+import { Logo } from "@/components/app/logo";
 import { useQuery } from "@tanstack/react-query";
 import { Eye, Link2Off } from "lucide-react";
 import { useParams } from "react-router-dom";
@@ -24,6 +25,7 @@ export function SharedTaskPage() {
   const frame = (
     <div className="flex h-svh flex-col">
       <header className="flex h-12 shrink-0 items-center gap-3 border-b bg-subtle px-3 sm:px-6">
+        <Logo className="size-5" />
         <span className="type-title truncate">Virtual Workspace</span>
         <span className="type-meta inline-flex h-5 items-center gap-1 rounded-md border bg-background px-1.5 text-foreground-secondary">
           <Eye className="size-3" strokeWidth={2} aria-hidden />

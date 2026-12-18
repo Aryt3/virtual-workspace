@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Logo } from "@/components/app/logo";
 import { cn } from "@/lib/utils";
 
 /** The signed-out frame: product name, one centred column. `wide` is for the first-run setup, which has to fit a laptop screen without scrolling. */
@@ -6,7 +7,7 @@ export function AuthLayout({ title, description, children, footer, wide }: { tit
   return (
     <div className={cn("flex min-h-svh flex-col items-center bg-subtle px-4", wide ? "py-12" : "py-16")}>
       <div className="mb-8 flex items-center gap-2">
-        <span className="flex size-6 items-center justify-center rounded-md bg-primary text-xs font-medium text-primary-foreground">V</span>
+        <Logo />
         <span className="text-sm font-medium">Virtual Workspace</span>
       </div>
       <div className={cn("w-full rounded-xl border bg-background p-6", wide ? "max-w-[560px]" : "max-w-[400px]")}>
