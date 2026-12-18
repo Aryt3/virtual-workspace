@@ -273,7 +273,7 @@ function Column(props: {
   const showEndLine = !!target && target.beforeId === null;
   const label = COLUMN_LABEL[status];
   return (
-    <section className="group/column flex min-w-60 flex-[0_1_17.5rem] flex-col" aria-label={label}>
+    <section className="group/column flex min-w-52 flex-[1_1_0] flex-col" aria-label={label}>
       <header className="flex h-8 shrink-0 items-center gap-2 pr-0.5 pl-1">
         <h2 className="text-13 font-medium">{label}</h2>
         <span className="text-13 text-muted-foreground tabular-nums">{tasks.length}</span>
@@ -332,7 +332,7 @@ export function BoardSkeleton() {
       </div>
       <div className="flex min-h-0 flex-1 gap-4 overflow-hidden px-6">
         {SKELETON_ROWS.map((rows, i) => (
-          <div key={i} className="flex min-w-60 flex-[0_1_17.5rem] flex-col gap-2">
+          <div key={i} className="flex min-w-52 flex-[1_1_0] flex-col gap-2">
             <div className="flex h-8 items-center pl-1">
               <Skeleton className="h-4 w-20" />
             </div>
