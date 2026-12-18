@@ -88,7 +88,7 @@ Import from `@/components/app`. Do not rebuild any of these inside a feature.
 | `PageActions`, `useBreadcrumb` | Talking to the top bar (see conventions). |
 | `DecisionActions decision size` | Answering a decision anywhere: option buttons, Delegate as a combobox with the best match first, free text when there are no options. Optimistic. `size="default"` in a detail pane, `"sm"` in cards, toasts, popovers. |
 | `DecisionContextLink`, `decisionKind`, `decisionContext` | The "Open task" / "Open meeting" link, and the icon and label of a decision kind. |
-| `DecisionToaster`, `DecisionToast` | The live "decision arrived" toast. Already mounted in the shell; do not mount it again. |
+| `DecisionToaster`, `DecisionToast` | The live "decision arrived" toast. Already mounted in the shell; do not mount it again. It stays away from a decision that is already rendered in a `DecisionActions` on the page, and leaves when one mounts. |
 | `RequestMeetingDialog open onOpenChange defaults` | The one "Request a meeting" dialog, self-contained. `defaults` prefill it: title, duration, participant ids, `from`/`to` day keys, mode, or `windowStart`/`windowEnd` for an exact window (the team calendar passes a dragged free band). |
 | `PeoplePicker`, `FormField` | Picking several people by avatar, and a labelled field in a dialog form. |
 | `TagInput`, `TimeSelect`, `TimeZoneSelect`, `ChoiceCards` | Expertise tags, a time of day, a time zone, radio cards with one line each. There are no native date or time inputs in the product: pick days with the shadcn `Calendar` in a `Popover`. |

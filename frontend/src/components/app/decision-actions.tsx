@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Bot, CalendarClock, ChevronsUpDown, CircleHelp, ClipboardList, Sparkles, type LucideIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "@/api/client";
 import { firstName, useAnswerDecision, useUsers } from "@/api/hooks";
@@ -47,6 +47,37 @@ export function DecisionContextLink({ decision, className }: { decision: Decisio
   );
 }
 
+// ---- which decisions are on screen ---------------------------------------------
+// Every mounted DecisionActions registers its decision here, so the live toast can stay away from a question
+// that is already open in front of the user (the meeting banner, the task inspector, the inbox detail).
+
+const onScreen = new Map<string, number>();
+const shownListeners = new Set<(decisionId: string) => void>();
+
+/** True while this decision can be answered somewhere on the page (the toast itself does not count). */
+export function decisionOnScreen(decisionId: string): boolean {
+  return (onScreen.get(decisionId) ?? 0) > 0;
+}
+
+/** Call `listener` whenever a decision gets its answer controls on the page. Returns the unsubscribe. */
+export function onDecisionShown(listener: (decisionId: string) => void): () => void {
+  shownListeners.add(listener);
+  return () => shownListeners.delete(listener);
+}
+
+function useOnScreen(decisionId: string, enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return;
+    onScreen.set(decisionId, (onScreen.get(decisionId) ?? 0) + 1);
+    shownListeners.forEach((l) => l(decisionId));
+    return () => {
+      const left = (onScreen.get(decisionId) ?? 1) - 1;
+      if (left > 0) onScreen.set(decisionId, left);
+      else onScreen.delete(decisionId);
+    };
+  }, [decisionId, enabled]);
+}
+
 // ---- answering -------------------------------------------------------------------
 
 const OPTION_LABEL: Record<string, string> = {
@@ -63,6 +94,8 @@ interface DecisionActionsProps {
   size?: "sm" | "default";
   /** Called as soon as an answer is sent (the inbox updates optimistically). */
   onAnswered?: (answer: string) => void;
+  /** Set by the live toast for its own copy, which must not count as "already on screen". */
+  floating?: boolean;
   className?: string;
 }
 
@@ -71,7 +104,8 @@ interface DecisionActionsProps {
  * its options as buttons, "Delegate" as a combobox with the best match first, or a free-text field when the
  * decision has no options. Answers are optimistic: the decision leaves the inbox at once and returns on failure.
  */
-export function DecisionActions({ decision, size = "sm", onAnswered, className }: DecisionActionsProps) {
+export function DecisionActions({ decision, size = "sm", onAnswered, floating = false, className }: DecisionActionsProps) {
+  useOnScreen(decision.id, !floating);
   const answer = useAnswerDecision(decision);
   const [text, setText] = useState("");
   const send = (a: string) => {
