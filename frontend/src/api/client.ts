@@ -1,6 +1,7 @@
 import { mockEnabled, mockRequest } from "../mock";
 import type {
   AgentNode,
+  Candidate,
   Channel,
   ChannelIn,
   ChannelMessage,
@@ -116,7 +117,8 @@ export const api = {
   userTasks: (userId: ID) => request<Task[]>("GET", `/api/users/${userId}/tasks`),
   plan: (projectId: ID, brief: string) => request<Task[]>("POST", `/api/projects/${projectId}/plan`, { brief }),
   offer: (taskId: ID, body: { user_id?: ID; channels?: string[] }) =>
-    request<Task>("POST", `/api/tasks/${taskId}/offer`, body),
+    request<{ task: Task; decision: Decision }>("POST", `/api/tasks/${taskId}/offer`, body),
+  candidates: (taskId: ID) => request<Candidate[]>("GET", `/api/tasks/${taskId}/candidates`),
 
   // execution
   deploy: (taskId: ID) => request<Run>("POST", `/api/tasks/${taskId}/deploy`),

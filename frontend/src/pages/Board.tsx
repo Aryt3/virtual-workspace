@@ -381,11 +381,20 @@ function CardMenu({ task, users }: { task: Task; users: Map<ID, User> }) {
   const me = useMe();
   const ref = useRef<HTMLDivElement>(null);
   const offer = useMutation({
+    // In-app only: never pass sms/call channels from here.
     mutationFn: (user_id?: ID) => api.offer(task.id, user_id ? { user_id } : {}),
-    onSuccess: (t) => {
-      if (t && typeof t === "object" && "id" in t) applyTask(t);
+    onSuccess: (r) => {
+      applyTask(r.task);
       setOpen(false);
     },
+  });
+  // The backend's ranking (skills, then current load) and who already passed this task on.
+  const candidates = useQuery({
+    queryKey: ["candidates", task.id],
+    queryFn: () => api.candidates(task.id),
+    enabled: open,
+    staleTime: 0,
+    retry: false,
   });
   useEffect(() => {
     if (!open) return;
@@ -393,9 +402,11 @@ function CardMenu({ task, users }: { task: Task; users: Map<ID, User> }) {
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
-  const ranked = [...users.values()]
-    .map((u) => ({ u, score: u.expertise.filter((x) => task.required_expertise.includes(x)).length }))
-    .sort((a, b) => b.score - a.score);
+  const ranked = candidates.data
+    ? candidates.data.map((c) => ({ u: c.user, score: c.overlap, load: c.open_tasks, delegated: c.delegated }))
+    : [...users.values()]
+        .map((u) => ({ u, score: u.expertise.filter((x) => task.required_expertise.includes(x)).length, load: null as number | null, delegated: false }))
+        .sort((a, b) => b.score - a.score);
   return (
     <div className="card-menu" ref={ref} onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       <button className="icon-btn" aria-label="Offer this task" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
@@ -412,13 +423,24 @@ function CardMenu({ task, users }: { task: Task; users: Map<ID, User> }) {
             <span>Offer to the best expertise match</span>
           </button>
           <div className="menu-sep">Offer to</div>
-          {ranked.map(({ u, score }) => (
-            <button role="menuitem" key={u.id} onClick={() => offer.mutate(u.id)} disabled={offer.isPending}>
+          {ranked.map(({ u, score, load, delegated }) => (
+            <button
+              role="menuitem"
+              key={u.id}
+              onClick={() => offer.mutate(u.id)}
+              disabled={offer.isPending || delegated}
+              title={delegated ? `${u.name} already passed this task on` : undefined}
+            >
               <span className="menu-user">
                 <Avatar user={u} size={18} />
                 {u.id === me.id ? `${u.name} (you)` : u.name}
               </span>
-              <span>{score > 0 ? `${score} matching skill${score > 1 ? "s" : ""}` : u.expertise.slice(0, 2).join(", ")}</span>
+              <span>
+                {delegated
+                  ? "Passed it on"
+                  : (score > 0 ? `${score} matching skill${score > 1 ? "s" : ""}` : u.expertise.slice(0, 2).join(", ")) +
+                    (load !== null ? ` · ${load} open` : "")}
+              </span>
             </button>
           ))}
           {offer.isError && <p className="error">{(offer.error as Error).message}</p>}

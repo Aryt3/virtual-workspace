@@ -347,7 +347,7 @@ function managerSays(c: Channel, text: string) {
   emit("channel.message", msg);
 }
 
-function offerTask(t: Task, userId: string): Task {
+function offerTask(t: Task, userId: string): { task: Task; decision: Decision } {
   const d = getDb();
   t.offered_to_id = userId;
   t.updated_at = now();
@@ -367,7 +367,7 @@ function offerTask(t: Task, userId: string): Task {
   };
   d.decisions.unshift(dec);
   emit("decision.requested", dec);
-  return t;
+  return { task: t, decision: dec };
 }
 
 function onAnswer(dec: Decision) {

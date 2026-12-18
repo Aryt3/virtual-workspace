@@ -62,6 +62,14 @@ export interface Task {
   updated_at: ISODate;
 }
 
+/** GET /api/tasks/{id}/candidates: people ranked for a task (most matching skills, then fewest open tasks). */
+export interface Candidate {
+  user: User;
+  overlap: number;
+  open_tasks: number;
+  delegated: boolean; // already passed this task on; the backend will not offer it to them again
+}
+
 export interface TaskPatch {
   title?: string;
   description?: string;
