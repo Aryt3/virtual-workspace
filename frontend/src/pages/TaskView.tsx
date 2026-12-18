@@ -120,6 +120,12 @@ function TaskExecution({ task }: { task: Task }) {
               </button>
             </>
           )}
+          {r && r.status === "done" && r.preview_url && (
+            // A finished run keeps its container so the preview stays up; stopping removes it.
+            <button className="btn" onClick={() => action.mutate("stop")} disabled={action.isPending}>
+              Shut down preview
+            </button>
+          )}
           <button className="btn" onClick={() => share.mutate()} disabled={share.isPending}>
             Share
           </button>
@@ -210,7 +216,10 @@ export function ExecutionBody(props: {
       <aside className="exec-rail">
         <div className="exec-col">
           <RunPanel run={run} readOnly={readOnly} missing={props.executionMissing} />
-          {!readOnly && run && ["running", "waiting", "paused", "starting"].includes(run.status) && <MessageLead runId={run.id} />}
+          {!readOnly && run && (["running", "waiting", "paused", "starting"].includes(run.status) || (run.status === "done" && run.preview_url)) && (
+            // A done run whose container is still up can be picked up again with a message.
+            <MessageLead runId={run.id} />
+          )}
         </div>
         {run?.preview_url && <Preview url={run.preview_url} />}
         <LogPanel log={log} nodes={nodes} selected={selectedNode} onClear={() => setSelected(null)} />
