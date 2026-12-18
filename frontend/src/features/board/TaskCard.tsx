@@ -1,13 +1,13 @@
 import { useDraggable, useDroppable } from "@dnd-kit/core";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, Check, Ellipsis, Send, Sparkles, Trash2, UserRound } from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
+import { ArrowUpRight, Check, Ellipsis, Send, Trash2, UserRound } from "lucide-react";
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/api/client";
 import { firstName, useApplyTask } from "@/api/hooks";
 import type { ID, RunStatus, Task, User } from "@/api/types";
-import { NeedsYouBadge, StatusDot, UserAvatar, statusInfo } from "@/components/app";
+import { CandidatePicker, NeedsYouBadge, StatusDot, UserAvatar, statusInfo } from "@/components/app";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,7 +19,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -251,53 +250,16 @@ function OfferPicker({ task, users, onDone }: { task: Task; users: Map<ID, User>
     },
     onError: (e) => toast.error((e as Error).message || "Could not send the offer."),
   });
-  const candidates = useQuery({
-    queryKey: ["candidates", task.id],
-    queryFn: () => api.candidates(task.id),
-    staleTime: 0,
-    retry: false,
-  });
-  // Until the ranking arrives (or if it cannot be had), rank by matching skills here.
-  const ranked = candidates.data
-    ? candidates.data.map((c) => ({ user: c.user, overlap: c.overlap, load: c.open_tasks as number | null, delegated: c.delegated }))
-    : [...users.values()]
-        .map((user) => ({ user, overlap: user.expertise.filter((x) => task.required_expertise.includes(x)).length, load: null as number | null, delegated: false }))
-        .sort((a, b) => b.overlap - a.overlap);
-
   return (
-    <Command>
-      <CommandInput placeholder="Offer to…" />
-      <CommandList>
-        <CommandEmpty>Nobody by that name.</CommandEmpty>
-        <CommandGroup>
-          <CommandItem value="auto-match best" disabled={offer.isPending} onSelect={() => offer.mutate(undefined)}>
-            <span className="flex size-5 items-center justify-center rounded-full bg-brand-subtle text-brand">
-              <Sparkles className="size-3 text-brand!" strokeWidth={1.5} />
-            </span>
-            <span className="flex-1">Auto-match</span>
-            <span className="text-xs text-muted-foreground">Best fit by expertise</span>
-          </CommandItem>
-        </CommandGroup>
-        <CommandGroup heading="People">
-          {ranked.map(({ user, overlap, load, delegated }) => (
-            <CommandItem
-              key={user.id}
-              value={`${user.name} ${user.expertise.join(" ")}`}
-              disabled={offer.isPending || delegated}
-              onSelect={() => offer.mutate(user.id)}
-            >
-              <UserAvatar user={user} size={20} />
-              <span className="min-w-0 flex-1 truncate">{user.id === me.id ? `${user.name} (you)` : user.name}</span>
-              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                {delegated
-                  ? "Passed it on"
-                  : [overlap > 0 ? `${overlap} matching` : null, load !== null ? `${load} open` : null].filter(Boolean).join(" · ") ||
-                    user.expertise.slice(0, 2).join(", ")}
-              </span>
-            </CommandItem>
-          ))}
-        </CommandGroup>
-      </CommandList>
-    </Command>
+    <CandidatePicker
+      taskId={task.id}
+      people={[...users.values()]}
+      requiredExpertise={task.required_expertise}
+      placeholder="Offer to…"
+      auto={{ label: "Auto-match", hint: "Best fit by expertise" }}
+      meId={me.id}
+      disabled={offer.isPending}
+      onPick={(userId) => offer.mutate(userId ?? undefined)}
+    />
   );
 }

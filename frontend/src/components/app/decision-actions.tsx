@@ -1,16 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Bot, CalendarClock, ChevronsUpDown, CircleHelp, ClipboardList, Sparkles, type LucideIcon } from "lucide-react";
+import { ArrowRight, Bot, CalendarClock, ChevronsUpDown, CircleHelp, ClipboardList, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "@/api/client";
-import { firstName, useAnswerDecision, useUsers } from "@/api/hooks";
+import { useAnswerDecision, useUsers } from "@/api/hooks";
 import type { Decision } from "@/api/types";
 import { Button } from "@/components/ui/button";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { UserAvatar } from "./user-avatar";
+import { CandidatePicker } from "./candidate-picker";
 
 // ---- what a decision is about ---------------------------------------------------
 
@@ -156,20 +153,6 @@ export function DecisionActions({ decision, size = "sm", onAnswered, floating = 
 function DelegatePicker({ decision, size, disabled, onPick }: { decision: Decision; size: "sm" | "default"; disabled: boolean; onPick: (answer: string) => void }) {
   const [open, setOpen] = useState(false);
   const users = useUsers();
-  const taskId = decision.context.task_id;
-  // The backend's ranking for this task (skills, then load) and who already passed it on.
-  const candidates = useQuery({
-    queryKey: ["candidates", taskId],
-    queryFn: () => api.candidates(taskId!),
-    enabled: open && !!taskId,
-    staleTime: 0,
-    retry: false,
-  });
-  const people = candidates.data
-    ? candidates.data.map((c) => ({ user: c.user, overlap: c.overlap, open: c.open_tasks as number | null, delegated: c.delegated }))
-    : (users.data ?? []).map((user) => ({ user, overlap: 0, open: null as number | null, delegated: false }));
-  const others = people.filter((p) => p.user.id !== decision.user_id);
-
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -179,49 +162,18 @@ function DelegatePicker({ decision, size, disabled, onPick }: { decision: Decisi
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-0">
-        <Command>
-          <CommandInput placeholder="Delegate to…" />
-          <CommandList>
-            <CommandEmpty>Nobody by that name.</CommandEmpty>
-            <CommandGroup>
-              <CommandItem
-                value="best match"
-                onSelect={() => {
-                  setOpen(false);
-                  onPick("delegate");
-                }}
-              >
-                <span className="flex size-5 items-center justify-center rounded-full bg-brand-subtle text-brand">
-                  <Sparkles className="size-3" strokeWidth={1.5} />
-                </span>
-                <span className="flex-1">Best match</span>
-                <span className="text-xs text-muted-foreground">Next by expertise</span>
-              </CommandItem>
-            </CommandGroup>
-            <CommandGroup heading="People">
-              {others.map(({ user, overlap, open: load, delegated }) => (
-                <CommandItem
-                  key={user.id}
-                  value={`${user.name} ${user.expertise.join(" ")}`}
-                  disabled={delegated}
-                  onSelect={() => {
-                    setOpen(false);
-                    onPick(`delegate:${user.id}`);
-                  }}
-                >
-                  <UserAvatar user={user} size={20} />
-                  <span className="min-w-0 flex-1 truncate">{user.name}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {delegated
-                      ? `${firstName(user)} passed`
-                      : [overlap > 0 ? `${overlap} matching` : null, load !== null ? `${load} open` : null].filter(Boolean).join(" · ") ||
-                        user.expertise.slice(0, 2).join(", ")}
-                  </span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
+        <CandidatePicker
+          taskId={decision.context.task_id}
+          people={users.data ?? []}
+          enabled={open}
+          placeholder="Delegate to…"
+          auto={{ label: "Best match", hint: "Next by expertise" }}
+          excludeId={decision.user_id}
+          onPick={(userId) => {
+            setOpen(false);
+            onPick(userId ? `delegate:${userId}` : "delegate");
+          }}
+        />
       </PopoverContent>
     </Popover>
   );

@@ -1,4 +1,5 @@
 // The shared building blocks. Screens import from "@/components/app" and do not re-implement any of these.
+export { CandidatePicker } from "./candidate-picker";
 export { DecisionActions, DecisionContextLink, decisionContext, decisionKind } from "./decision-actions";
 export { DecisionToast, DecisionToaster } from "./decision-toaster";
 export { Digits } from "./digits";
