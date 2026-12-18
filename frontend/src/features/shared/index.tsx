@@ -18,34 +18,35 @@ import { cn } from "@/lib/utils";
 export function SharedTaskPage() {
   const { token = "" } = useParams();
   const shared = useQuery({ queryKey: ["shared", token], queryFn: () => api.shared(token), retry: false });
-  return (
-    <LiveProvider url={api.sharedEventsUrl(token)}>
-      <div className="flex h-svh flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-3 border-b bg-subtle px-6">
-          <span className="type-title">Virtual Workspace</span>
-          <span className="type-meta inline-flex h-5 items-center gap-1 rounded-md border bg-background px-1.5 text-foreground-secondary">
-            <Eye className="size-3" strokeWidth={2} aria-hidden />
-            View only
-          </span>
-          <LivePill />
-        </header>
-        <main className="flex min-h-0 flex-1 flex-col">
-          {shared.data ? (
-            <SharedBody token={token} view={shared.data} />
-          ) : shared.isLoading ? (
-            <div className="flex flex-1 flex-col" aria-busy>
-              <div className="flex h-14 items-center border-b px-6">
-                <Skeleton className="h-6 w-80" />
-              </div>
-              <div className="flex-1 bg-subtle" />
+  // The event stream opens once the link has proved good: a dead link has nothing to connect to, and its "Connecting" would never end.
+  const alive = !!shared.data;
+  const frame = (
+    <div className="flex h-svh flex-col">
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b bg-subtle px-6">
+        <span className="type-title">Virtual Workspace</span>
+        <span className="type-meta inline-flex h-5 items-center gap-1 rounded-md border bg-background px-1.5 text-foreground-secondary">
+          <Eye className="size-3" strokeWidth={2} aria-hidden />
+          View only
+        </span>
+        {alive && <LivePill />}
+      </header>
+      <main className="flex min-h-0 flex-1 flex-col">
+        {shared.data ? (
+          <SharedBody token={token} view={shared.data} />
+        ) : shared.isLoading ? (
+          <div className="flex flex-1 flex-col" aria-busy>
+            <div className="flex h-14 items-center border-b px-6">
+              <Skeleton className="h-6 w-80" />
             </div>
-          ) : (
-            <EmptyState icon={Link2Off} title="This link does not work any more" description="Ask the team for a new one." />
-          )}
-        </main>
-      </div>
-    </LiveProvider>
+            <div className="flex-1 bg-subtle" />
+          </div>
+        ) : (
+          <EmptyState icon={Link2Off} title="This link is no longer active" description="Ask the team for a new one." />
+        )}
+      </main>
+    </div>
   );
+  return alive ? <LiveProvider url={api.sharedEventsUrl(token)}>{frame}</LiveProvider> : frame;
 }
 
 function SharedBody({ token, view }: { token: string; view: SharedView }) {
