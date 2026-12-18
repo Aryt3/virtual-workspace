@@ -323,10 +323,12 @@ class RunManager:
             if rs.lead.status in LIVE_NODE_STATUSES:  # failed before or outside the lead's own loop
                 await self._node(rs, rs.lead, status="failed", summary=_clip(f"Failed: {exc}", SUMMARY_LIMIT))
             await self._close_nodes(rs, "stopped")
+            await self._close_outside_nodes(rs.task_id)
             await self._log(rs, None, "error", f"Run failed: {exc}")
             await self._update_run(rs, rs.run_id, status="failed", error=str(exc), finished_at=now())
         else:
             rs.finished = True
+            await self._close_outside_nodes(rs.task_id)
             await self._log(rs, None, "system", "Run finished; the task is ready for review")
             await self._update_run(rs, rs.run_id, status="done", finished_at=now())
             await self._set_task_status(rs.task_id, "review", only_from="in_progress")
@@ -345,6 +347,26 @@ class RunManager:
         for agent in rs.agents.values():
             if agent.status in LIVE_NODE_STATUSES:
                 await self._node(rs, agent, status=status)
+
+    async def _close_outside_nodes(self, task_id: str) -> None:
+        """Agents reported from outside for this task rarely say when they finish. Once the run is over,
+        the ones still shown as working are stopped, so the tree does not keep running forever."""
+        async with db.SessionLocal() as session:
+            node_ids = (
+                await session.scalars(
+                    select(AgentNode.id).where(
+                        AgentNode.task_id == task_id,
+                        AgentNode.source != "docker",
+                        AgentNode.status.in_(("pending", "running")),
+                    )
+                )
+            ).all()
+        for node_id in node_ids:
+            await self._upsert(node_id, status="stopped")
+
+    async def touch(self, run_id: str) -> dict:
+        """Publish the run as it is now, after something it counts (its agents) changed."""
+        return await self._update_run(None, run_id)
 
     # ---- controls ------------------------------------------------------------------------------------
 
@@ -400,6 +422,7 @@ class RunManager:
         fields: dict = {"preview_url": None, "container_id": None}
         if run["status"] in ACTIVE_STATUSES:
             fields |= {"status": "stopped", "finished_at": now()}
+            await self._close_outside_nodes(run["task_id"])
         data = await self._update_run(rs, run_id, **fields)
         if run["status"] in ACTIVE_STATUSES:
             # Nobody is working on it any more, so it goes back to the column it was deployed from.
@@ -446,6 +469,7 @@ class RunManager:
                 node_ids = [n.id for n in nodes if (n.meta or {}).get("run_id") == run_id]
             for node_id in node_ids:
                 await self._upsert(node_id, status="stopped")
+            await self._close_outside_nodes(task_id)
             await self._expire_decisions(run_id, user_id)
             with contextlib.suppress(Exception):
                 await self.sandbox.remove(container_id or container_name(run_id))

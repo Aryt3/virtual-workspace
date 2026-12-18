@@ -601,6 +601,69 @@ async def test_ingest_outside_agents_into_the_tree(client, env):
     ).status_code == 404
 
 
+async def test_outside_agents_join_the_active_run_and_stop_with_it(client, env):
+    async def ingest(**body):
+        res = await client.post("/api/agent-nodes/ingest", json={"task_id": env.task_id, **body})
+        assert res.status_code == 200, res.text
+        return res.json()
+
+    before = await ingest(source="dots", external_id="early", name="Early", status="done")
+    assert before["parent_id"] is None  # no run yet: its own tree
+
+    env.script(Lead=[use(("bash", {"command": "gate"})), say("Done.")])
+    run = await env.deploy()
+    await asyncio.wait_for(env.sandbox.at_gate.wait(), 2)
+    lead_id = run["root_node_id"]
+
+    helper = await ingest(source="dots", external_id="h1", name="Helper", status="running")
+    assert helper["parent_id"] == lead_id and helper["meta"]["run_id"] == run["id"]
+    again = await ingest(source="dots", external_id="h1", name="Helper", summary="Reading", status="running")
+    assert again["id"] == helper["id"] and again["parent_id"] == lead_id and again["summary"] == "Reading"
+    child = await ingest(
+        source="dots", external_id="h2", parent_external_id="h1", name="Child", status="pending"
+    )
+    assert child["parent_id"] == helper["id"] and child["meta"]["run_id"] == run["id"]
+    # A node that names a parent which has not arrived yet waits for it instead of joining the lead.
+    orphan = await ingest(
+        source="grok", external_id="g2", parent_external_id="g1", name="Orphan", status="running"
+    )
+    assert orphan["parent_id"] is None
+    parent = await ingest(source="grok", external_id="g1", name="Grok", status="waiting")
+    assert parent["parent_id"] == lead_id
+    depths = {n["name"]: n["depth"] for n in await env.tree()}
+    assert depths == {"Early": 0, "Lead": 0, "Helper": 1, "Grok": 1, "Child": 2, "Orphan": 2}
+    assert (await client.get(f"/api/runs/{run['id']}")).json()["agent_count"] == 6
+
+    env.sandbox.gate.set()
+    done = await env.wait_status(run["id"], "done")
+    statuses = {n["name"]: n["status"] for n in await env.tree()}
+    assert statuses == {
+        "Early": "done", "Lead": "done", "Helper": "stopped", "Child": "stopped", "Orphan": "stopped",
+        "Grok": "waiting",
+    }  # fmt: skip
+    assert done["agent_counts"] == {"done": 2, "stopped": 3, "waiting": 1}
+
+    # Stopping a run closes them as well.
+    env.script(Lead=[use(("bash", {"command": "gate"}))])
+    env.sandbox.gate.clear()
+    env.sandbox.at_gate.clear()
+    second = await env.deploy()
+    await asyncio.wait_for(env.sandbox.at_gate.wait(), 2)
+    late = await ingest(source="dots", external_id="h3", name="Late", status="running")
+    assert late["parent_id"] == second["root_node_id"]
+    # One that worked under the first run's lead moves to the lead of the run it reports into now.
+    moved = await ingest(source="dots", external_id="h1", name="Helper", status="done")
+    assert moved["id"] == helper["id"] and moved["parent_id"] == second["root_node_id"]
+    assert moved["meta"]["run_id"] == second["id"]
+    await client.post(f"/api/runs/{second['id']}/stop", headers=env.headers)
+    assert {n["name"]: n["status"] for n in await env.tree()}["Late"] == "stopped"
+    # Each run keeps counting the outside agents that joined it; one that joined none goes with the newest.
+    first = (await client.get(f"/api/runs/{run['id']}")).json()
+    last = (await client.get(f"/api/runs/{second['id']}")).json()
+    assert first["agent_count"] == 4  # Lead, Child, Grok, Orphan
+    assert last["agent_count"] == 4  # Lead, Late, Helper, and Early which was reported before any run
+
+
 async def test_share_link_is_read_only_and_needs_no_auth(client, env):
     env.script(Lead=[say("Done.")])
     run = await env.deploy()

@@ -493,6 +493,31 @@ async def test_reported_sub_agents_join_the_tree_under_their_owners_pa(client):
     assert sorted(n.source for n in nodes.values() if "researcher-1" in (n.external_id or "")) == ["dots", "grok"]
 
 
+async def test_a_reported_agent_joins_the_run_of_its_task(client):
+    from app.core.agent_tree import upsert_node
+    from app.core.db import SessionLocal
+    from app.modules.execution.models import ExecutionRun
+
+    _, ben, _ = await trio(client)
+    ben_pa = await connect(client, ben, "dots")
+    project = (await client.post("/api/projects", json={"name": "Shop"})).json()
+    task = (await client.post(f"/api/projects/{project['id']}/tasks", json={"title": "Landing page"})).json()
+    lead = await upsert_node(source="docker", name="Lead", status="running", task_id=task["id"],
+                             project_id=project["id"])
+    async with SessionLocal() as session:
+        session.add(ExecutionRun(task_id=task["id"], project_id=project["id"], user_id=ben["id"],
+                                 status="running", root_node_id=lead["id"]))
+        await session.commit()
+
+    body = {"external_id": "writer", "name": "Copy writer", "status": "running", "task_id": task["id"]}
+    first = (await client.post("/api/connect/agents", headers=ben_pa, json=body)).json()
+    assert first["parent_id"] == lead["id"] and first["source"] == "dots" and first["owner_user_id"] == ben["id"]
+    again = (await client.post("/api/connect/agents", headers=ben_pa, json={**body, "summary": "Drafting"})).json()
+    assert again["id"] == first["id"] and again["parent_id"] == lead["id"]
+    tree = (await client.get(f"/api/tasks/{task['id']}/tree")).json()["nodes"]
+    assert {n["name"]: n["depth"] for n in tree} == {"Lead": 0, "Copy writer": 1}
+
+
 # ---- instructions -----------------------------------------------------------------------------------
 
 

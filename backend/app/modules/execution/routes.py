@@ -196,6 +196,7 @@ async def ingest_node(body: IngestIn, session: Db, x_user_id: Annotated[str | No
         select(AgentNode).where(AgentNode.source == body.source, AgentNode.external_id == body.external_id)
     )
     parent = None
+    meta = dict((existing.meta if existing else None) or {})
     if body.parent_external_id:
         parent = await session.scalar(
             select(AgentNode).where(
@@ -204,11 +205,10 @@ async def ingest_node(body: IngestIn, session: Db, x_user_id: Annotated[str | No
         )
         if parent:
             fields["parent_id"] = parent.id
+            if (parent.meta or {}).get("run_id"):
+                meta["run_id"] = parent.meta["run_id"]  # it works for the run its parent joined
         # Remember the link either way, so a parent reported after its child can still adopt it.
-        fields["meta"] = {
-            **(existing.meta if existing else {}),
-            "parent_external_id": body.parent_external_id,
-        }
+        meta["parent_external_id"] = body.parent_external_id
 
     if body.task_id:
         task = await _task_or_404(session, body.task_id)
@@ -218,6 +218,27 @@ async def ingest_node(body: IngestIn, session: Db, x_user_id: Annotated[str | No
         fields.setdefault("project_id", parent.project_id)
     if fields.get("project_id") and not await session.get(Project, fields["project_id"]):
         raise HTTPException(404, "Project not found")
+
+    # A root reported for a task whose agents are at work joins that run's tree, under the lead. A node
+    # that names a parent of its own is left alone, also while that parent has not been reported yet.
+    task_id = fields.get("task_id") or (existing.task_id if existing else None)
+    has_parent = bool(body.parent_external_id or (existing and (existing.meta or {}).get("parent_external_id")))
+    if existing and existing.parent_id and not has_parent:
+        # Under the lead of an earlier run it moves on to the current one; any other parent keeps it.
+        holder = await session.get(AgentNode, existing.parent_id)
+        has_parent = not (holder and holder.source == "docker")
+    if task_id and not has_parent:
+        active = await session.scalar(
+            select(ExecutionRun)
+            .where(ExecutionRun.task_id == task_id, ExecutionRun.status.in_(ACTIVE_STATUSES))
+            .order_by(ExecutionRun.created_at.desc())
+            .limit(1)
+        )
+        if active and active.root_node_id:
+            fields["parent_id"] = active.root_node_id
+            meta["run_id"] = active.id  # like the run's own agents, so it is shown and counted with this run
+    if meta != ((existing.meta if existing else None) or {}):
+        fields["meta"] = meta
     if x_user_id and await session.get(User, x_user_id):
         fields["owner_user_id"] = x_user_id
 
@@ -233,7 +254,15 @@ async def ingest_node(body: IngestIn, session: Db, x_user_id: Annotated[str | No
             adopted = {"parent_id": node["id"]}
             if not orphan.task_id and node["task_id"]:
                 adopted |= {"task_id": node["task_id"], "project_id": node["project_id"]}
+            if node["meta"].get("run_id"):
+                adopted["meta"] = {**(orphan.meta or {}), "run_id": node["meta"]["run_id"]}
             await upsert_node(orphan.id, **adopted)
+    # The agent counts of a run changed: of the one it joined, else of the task's newest.
+    run_id = node["meta"].get("run_id")
+    if not run_id and node["task_id"] and (run := await _latest_run(session, node["task_id"])):
+        run_id = run.id
+    if run_id:
+        await manager.touch(run_id)
     return node
 
 
