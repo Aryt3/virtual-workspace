@@ -1,32 +1,97 @@
 # Virtual Workspace
 
-A shared workspace where a team and their AI agents run client projects together: a Kanban board with
-delegation, personal assistants that schedule meetings without sharing calendars, coding agents that run in
-Docker with a live agent tree, and an SMS/call channel for questions that need a human.
+**A virtual cooperation layer for personal AI assistants.** One shared workspace where a team and their AI
+agents run a client project together, with no terminal needed. Compatible with OpenAI dots and Grok Bot.
 
-- `backend/` FastAPI app. Shared core in `backend/app/core/`, one package per module in `backend/app/modules/`
-  (`board`, `pa`, `execution`, `phone`). Module contract: [`docs/CONTRACT.md`](docs/CONTRACT.md).
-- `frontend/` React + Vite + TypeScript. See [`frontend/README.md`](frontend/README.md), and
-  [`docs/HANDOFF.md`](docs/HANDOFF.md) if you are taking over the UI.
+- **Demo video (2 min):** https://aryt3.dev/grok-build/grok-showcase.mp4
+- **Live app:** https://vm.aryt3.dev (sign-up is by invite code)
+- **Stack:** FastAPI, SQLAlchemy, Postgres, server-sent events, React 19, Vite, TypeScript, Tailwind, Docker, MCP
 
-## How people and agents work together
+## What it does
 
-- **A personal assistant for everyone.** Each person has a PA: the built-in one, or their own outside
-  assistant (Grok, a ChatGPT "dot", anything that speaks MCP) connected with a personal, revocable token.
-- **A manager that cannot see your calendar.** The workspace manager coordinates the PAs but has no access to
-  calendars or mail. To find a meeting slot it asks each PA, and each PA answers only with what its person
-  allows. The agreed meeting, with title and talking points, lands in everyone's calendar.
-- **A shared room.** Negotiations happen in a channel that the manager leads and every PA can read and write,
-  so people can follow how a decision was reached.
-- **One board, delegated by expertise.** Tasks live on a live Kanban board. A task is offered to the person
-  whose expertise and open workload fit best; their PA asks them to accept or pass it on.
-- **Agents you can watch.** Deploying a task starts coding agents in their own Docker container. The agent
-  tree shows every agent a run spawned, including ones started by outside assistants, and can be shared by
-  link.
-- **Questions reach a human.** When an agent or the manager needs a decision it asks in the app, and during
-  working hours by SMS or a phone call; the answer goes back to the agent that asked.
-- **Everything live.** Board moves, agent progress, meeting negotiations and questions update for everyone
-  as they happen.
+Every team member has a personal assistant (PA): the built-in one, or their own Grok Bot or OpenAI dot. A
+central manager agent coordinates those assistants. It schedules meetings, hands out tasks by expertise, starts
+coding agents, and reaches a human by app, SMS or phone call when a decision is theirs to make.
+
+```mermaid
+flowchart LR
+  subgraph PAs[Personal assistants]
+    B[Built-in assistant]
+    G[Grok Bot]
+    D[OpenAI dot]
+  end
+  subgraph VW[Virtual Workspace]
+    M[Manager agent<br/>no calendar or mail access]
+    R[Shared room]
+    K[Board · Calendar · Decisions]
+  end
+  B -- in-app --> VW
+  G -- MCP + personal token --> VW
+  D -- MCP + personal token --> VW
+  VW --> UI[Team in the browser<br/>live updates]
+  VW --> A[Coding agents<br/>lead + sub-agents in Docker]
+  VW --> P[Phone and SMS]
+```
+
+## Agent capability
+
+- **Multi-agent orchestration.** Deploying a task starts a lead agent that plans, then delegates separable
+  parts to sub-agents with `spawn_agent`. Sub-agents run in parallel and can spawn their own, up to 4 levels
+  deep and 24 agents per run. Code: [`execution/runner.py`](backend/app/modules/execution/runner.py).
+- **Sandboxed execution.** Each run gets its own Docker container with shell, file tools and a live preview
+  port. Code: [`execution/sandbox.py`](backend/app/modules/execution/sandbox.py).
+- **Agent-to-agent negotiation.** The manager asks every PA for free time, proposes a slot, collects answers
+  and books it, either privately per PA or in a shared room. Code:
+  [`pa/manager.py`](backend/app/modules/pa/manager.py).
+- **Human in the loop.** Any agent can pause on a question. It is delivered in the app, and during working
+  hours by SMS or phone call; the answer resumes the agent. Code: [`core/decisions.py`](backend/app/core/decisions.py),
+  [`phone/`](backend/app/modules/phone).
+- **Bring your own assistant over MCP.** An MCP server at `/mcp` exposes 12 tools (inbox, availability and
+  proposal replies, rooms, task matching, decisions, agent reporting) so an outside assistant acts as one
+  person's PA. Code: [`connect/mcp_server.py`](backend/app/modules/connect/mcp_server.py).
+- **Agent observability.** Every agent is a node in a live tree: platform agents, Docker agents, PAs, and
+  agents reported by outside assistants. Runs can be paused, resumed, stopped, messaged and shared by link.
+- **Resilience.** If an outside assistant does not answer in time, the workspace answers from its own copy of
+  the calendar and notes it in the meeting log, so scheduling never hangs. Code:
+  [`pa/adapters.py`](backend/app/modules/pa/adapters.py).
+
+## Usefulness and impact
+
+- **Scheduling without sharing calendars.** The manager has no calendar or mail access by construction. It
+  only learns what each PA chooses to share: free time, never event details.
+- **Delegation by expertise.** Tasks are offered to the person whose skills and open workload fit best; their
+  PA asks them to accept or pass it on.
+- **One place for people and agents.** Live Kanban board, Google-Calendar-style week view, inbox of open
+  questions, agent tree, team page. Everything updates in real time for everyone.
+- **No terminal.** A non-technical project lead can deploy coding agents, watch them work, answer their
+  questions and open the preview from the browser.
+- **Deployable today.** Username and password accounts, invite-only sign-up, per-user revocable tokens stored
+  as hashes, a production Compose file and nginx site. 143 backend tests pass.
+
+## Grok in the product
+
+- **Grok Bot as a first-class PA.** A person picks "Grok Bot" as their assistant in Settings, creates a token,
+  and pastes the generated connector instructions into Grok. From then on Grok answers the manager for them.
+- **Grok joins the shared room** with the manager and the other assistants, and can chat with the manager.
+- **Agents Grok spawns appear in the workspace's agent tree** through `report_agent`, attached to the active
+  run and stopped with it.
+- **Optional webhook nudge** tells Grok to check its inbox right away instead of polling.
+
+## Creativity
+
+- A structural privacy boundary instead of a policy: the coordinating agent cannot see private data at all.
+- Assistants from different vendors negotiating with each other in one room that humans can read.
+- A phone call as an agent tool: the manager can ring a person and act on the spoken answer.
+- A depth slider on the agent tree, so a run with many agents stays readable.
+
+## Repository map
+
+- `backend/` FastAPI app. Shared core in `backend/app/core/`, one package per module in `backend/app/modules/`:
+  `board` (Kanban, delegation), `pa` (assistants, manager, scheduling), `execution` (agent runs),
+  `phone` (SMS and calls), `connect` (MCP server and tokens). Module contract: [`docs/CONTRACT.md`](docs/CONTRACT.md).
+- `frontend/` React + Vite + TypeScript. See [`frontend/README.md`](frontend/README.md),
+  [`docs/DESIGN.md`](docs/DESIGN.md) and [`docs/HANDOFF.md`](docs/HANDOFF.md).
+- `deploy/` production nginx site and notes; `docker-compose.prod.yml` is the production stack.
 
 ## Configure
 
