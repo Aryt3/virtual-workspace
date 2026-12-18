@@ -434,7 +434,7 @@ const AgentCard = memo(function AgentCard({ id, data }: NodeProps<CardNode>) {
             role="button"
             tabIndex={0}
             aria-pressed={selected}
-            aria-label={`${agent.name}, ${statusInfo(status).label}`}
+            aria-label={`${agent.name}, ${status === "waiting" && needs ? needs : statusInfo(status).label}`}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
@@ -448,7 +448,8 @@ const AgentCard = memo(function AgentCard({ id, data }: NodeProps<CardNode>) {
             )}
           >
             <div className="flex items-center gap-2">
-              <StatusDot status={status} />
+              {/* "Needs Mara" for a teammate's question, not "Needs you": the same words as the badge. */}
+              <StatusDot status={status} label={status === "waiting" && needs ? needs : undefined} />
               {/* Finished agents step back by colour, not opacity: the text has to stay readable at 80% zoom. */}
               <span className={cn("type-title min-w-0 flex-1 truncate", quiet && "text-foreground-secondary")}>{agent.name}</span>
               <SourceIcon source={agent.source} tooltip={false} />
