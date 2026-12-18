@@ -50,17 +50,14 @@ export function useShellLive(me: User) {
     if (e.type === "agent_node.upserted") applyNode(qc, e.data);
     if (e.type === "task.created" || e.type === "task.updated" || e.type === "task.deleted") {
       const task = e.data;
+      // Keep the last confirmed version even during a drag. Board layers its pending
+      // position over this data without hiding concurrent edits to the same card.
+      const current = qc.getQueryData<Task[]>(keys.tasks(task.project_id))?.find((t) => t.id === task.id);
+      if (e.type !== "task.deleted" && current && current.updated_at > task.updated_at) return;
       const inbox = keys.inbox(me.id);
       if (task.offered_to_id !== me.id && qc.getQueryData<Decision[]>(inbox)?.some((d) => d.kind === "task_offer" && d.context.task_id === task.id)) {
         void qc.invalidateQueries({ queryKey: inbox });
       }
-      // A late echo must not undo a newer drop, even while Board is unmounted.
-      const current = qc.getQueryData<Task[]>(keys.tasks(task.project_id))?.find((t) => t.id === task.id);
-      const moving = qc.isMutating({
-        mutationKey: keys.moveTask(task.project_id),
-        predicate: (m) => (m.state.variables as { id: string })?.id === task.id,
-      });
-      if (e.type !== "task.deleted" && (moving || (current && current.updated_at > task.updated_at))) return;
       applyTask(task, e.type === "task.deleted");
       const mine = e.type !== "task.deleted" && (e.data.assignee_id === me.id || e.data.offered_to_id === me.id);
       qc.setQueryData<Task[]>(keys.userTasks(me.id), (l) => {

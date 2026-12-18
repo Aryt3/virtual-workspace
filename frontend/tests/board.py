@@ -113,9 +113,46 @@ def desktop(page):
     page.close()
 
 
+def concurrent_edit(browser):
+    # Intercept Vite's API module to settle a move *after* a newer task event.
+    page = browser.new_page(viewport={"width": 1280, "height": 844}, reduced_motion="reduce")
+    clients = []
+    page.on("request", lambda r: clients.append(r.url) if urlsplit(r.url).path == "/src/api/client.ts" else None)
+    page.goto(f"{BASE}/board?mock=1")
+    backlog = page.get_by_role("region", name="Backlog")
+    todo = page.get_by_role("region", name="To do")
+    card = backlog.locator('a[href="/tasks/t-refunds"]')
+    expect(card).to_be_visible()
+    page.evaluate("""async url => {
+        const {api} = await import(url);
+        const task = await api.task('t-refunds');
+        const events = new BroadcastChannel('workbench-mock');
+        api.patchTask = (_, move) => new Promise((resolve, reject) => {
+            window.edit = (title, offset) => events.postMessage({
+                type: 'task.updated', topic: 'mock',
+                data: {...task, title, updated_at: new Date(Date.parse(task.updated_at) + offset).toISOString()}
+            });
+            window.finish = ok => ok ? resolve({...task, ...move}) : reject(Error('Rejected'));
+        });
+    }""", clients[0])
+    for success in (True, False):
+        title = "Updated by teammate" if success else "Edited during failed move"
+        card.press("Space")
+        page.keyboard.press("ArrowRight")
+        expect(page.locator("[data-slot=page-header]")).to_contain_text("To do")
+        page.keyboard.press("Enter")
+        expect(todo.locator('a[href="/tasks/t-refunds"]')).to_be_visible()
+        page.evaluate("args => window.edit(...args)", [title, 1000 if success else 2000])
+        expect(todo.get_by_role("link", name=title)).to_be_visible()
+        page.evaluate("ok => window.finish(ok)", success)
+        expect(backlog.get_by_role("link", name=title)).to_be_visible()
+    page.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel=os.getenv("PW_CHANNEL") or None)
+        concurrent_edit(browser)
         for width in (390, 820):
             touch(board(browser, width), width)
         desktop(board(browser, 1280))

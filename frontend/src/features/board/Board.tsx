@@ -43,49 +43,47 @@ const TRACK = "flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 pb-4 sm:px-6 sm:pb
 // Fit all five as soon as the board itself is wide enough, including 1280px with the sidebar open.
 const LANE = "flex min-w-[min(76vw,18rem)] flex-1 flex-col rounded-xl @min-[30rem]/board:min-w-[min(42cqw,16rem)] @min-[48rem]/board:min-w-[max(13rem,22cqw)] @min-[64rem]/board:min-w-0";
 
+type Move = Pick<Task, "id" | "status" | "position">;
+
 export function Board({ projectId }: { projectId: ID }) {
   const qc = useQueryClient();
   const applyTask = useApplyTask();
   const users = useUserMap();
   const tasks = useQuery({ queryKey: keys.tasks(projectId), queryFn: () => api.tasks(projectId) });
   const mutationKey = keys.moveTask(projectId);
-  const pending = useMutationState({
+  const moves = useMutationState({
     filters: { mutationKey, status: "pending" },
-    select: (mutation) => (mutation.state.variables as { id: ID }).id,
+    select: (mutation) => mutation.state.variables as Move,
   });
+  const pending = new Map(moves.map((m) => [m.id, m]));
   const [activeId, setActiveId] = useState<ID | null>(null);
   const [keyboard, setKeyboard] = useState(false);
   const [target, setTarget] = useState<DropTarget | null>(null);
   const [planOpen, setPlanOpen] = useState(false);
   const [startAdding, setStartAdding] = useState(false); // "Add a task" on the empty board opens the Backlog composer
 
-  // useShellLive guards the optimistic move with this same mutation key, even after navigation.
   const list = tasks.data ?? [];
   const { agents, runSummary } = useTaskAgents(list);
 
   const move = useMutation({
     mutationKey,
-    mutationFn: ({ id, status, position }: { id: ID; status: TaskStatus; position: number }) =>
-      api.patchTask(id, { status, position }),
-    onMutate: ({ id, status, position }) => {
-      const prev = qc.getQueryData<Task[]>(keys.tasks(projectId))?.find((t) => t.id === id);
-      qc.setQueryData<Task[]>(keys.tasks(projectId), (l = []) =>
-        l.map((t) => (t.id === id ? { ...t, status, position } : t)),
-      );
-      return prev;
-    },
+    mutationFn: ({ id, status, position }: Move) => api.patchTask(id, { status, position }),
     onSuccess: (task) => {
-      if (qc.getQueryData<Task[]>(keys.tasks(projectId))?.some((t) => t.id === task.id)) applyTask(task);
+      // A later edit or deletion may already have arrived over the stream.
+      const current = qc.getQueryData<Task[]>(keys.tasks(projectId))?.find((t) => t.id === task.id);
+      if (current && current.updated_at <= task.updated_at) applyTask(task);
     },
-    onError: (_e, { id }, prev) => {
-      // Do not undo updates to other cards or resurrect a task that was deleted in the meantime.
-      if (prev) qc.setQueryData<Task[]>(keys.tasks(projectId), (l) => l?.map((t) => t.id === id ? prev : t));
-      toast.error("Could not move the task. It is back where it was.");
-    },
+    onError: () => toast.error("Could not save the move. Showing the latest task position."),
   });
 
   const columns = new Map<TaskStatus, Task[]>(TASK_STATUSES.map((s) => [s, []]));
-  for (const t of list) columns.get(t.status)?.push(t);
+  // Overlay just the pending position. On failure the latest live task is already
+  // in the cache, so no snapshot rollback can erase a teammate's changes.
+  for (const task of list) {
+    const placement = pending.get(task.id);
+    const card = placement ? { ...task, ...placement } : task;
+    columns.get(card.status)?.push(card);
+  }
   for (const col of columns.values()) col.sort(sortByPosition);
 
   // Preserve native touch scrolling unless a stationary finger deliberately picks up a card.
@@ -114,7 +112,7 @@ export function Board({ projectId }: { projectId: ID }) {
     setActiveId(null);
     setTarget(null);
     const task = list.find((x) => x.id === e.active.id);
-    if (!t || !task || pending.includes(task.id)) return;
+    if (!t || !task || pending.has(task.id)) return;
     const col = (columns.get(t.status) ?? []).filter((x) => x.id !== task.id);
     const idx = t.beforeId ? col.findIndex((x) => x.id === t.beforeId) : col.length;
     if (idx < 0) return; // the destination card moved or disappeared during the drag
@@ -294,7 +292,7 @@ function Column(props: {
   users: Map<ID, User>;
   agents: Map<ID, TaskAgents>;
   projectId: ID;
-  pending: ID[];
+  pending: ReadonlyMap<ID, Move>;
   startAdding: boolean;
 }) {
   const { status, tasks, target, activeId, users, agents, projectId } = props;
@@ -348,7 +346,7 @@ function Column(props: {
         {tasks.map((t) => (
           <div key={t.id} className="relative shrink-0">
             {target?.beforeId === t.id && <DropLine keyboard={props.keyboard} className="-top-[5px]" />}
-            <TaskCard task={t} users={users} agents={agents.get(t.id)} ghost={t.id === activeId} moving={props.pending.includes(t.id)} />
+            <TaskCard task={t} users={users} agents={agents.get(t.id)} ghost={t.id === activeId} moving={props.pending.has(t.id)} />
           </div>
         ))}
         {showEndLine && (
