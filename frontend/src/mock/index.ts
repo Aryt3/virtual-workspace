@@ -582,10 +582,6 @@ function requestMeeting(b: Record<string, unknown>): Meeting {
     mode,
     channel_id: null,
     log: [],
-    // what the calendar needs to draw the request across the days being searched
-    duration_minutes: Number(b.duration_minutes) || undefined,
-    window_start: b.window_start as string | undefined,
-    window_end: b.window_end as string | undefined,
   };
   let room: Channel | null = null;
   if (mode === "channel") {
