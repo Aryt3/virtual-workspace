@@ -6,6 +6,8 @@
 # The backend starts agent containers through the host's Docker socket (mounted below), so they run as
 # siblings on the host and their preview ports are published on the host. EXECUTION_PREVIEW_BIND is the host
 # interface those ports bind to and EXECUTION_PREVIEW_HOST the host name put in preview links.
+name: virtual-workspace
+
 services:
   db:
     image: postgres:17-alpine

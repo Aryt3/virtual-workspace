@@ -1,4 +1,4 @@
-# Workspace
+# Virtual Workspace
 
 A shared workspace where a team and their AI agents run client projects together: a Kanban board with
 delegation, personal assistants that schedule meetings without sharing calendars, coding agents that run in
