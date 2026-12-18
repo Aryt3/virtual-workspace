@@ -1,4 +1,4 @@
-import { Bot, Container, Grip, Layers, Plug, Sparkles, type LucideIcon } from "lucide-react";
+import { Bot, Container, Grip, Layers, Phone, Plug, Sparkles, type LucideIcon } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
@@ -8,6 +8,7 @@ const SOURCES: Record<string, { label: string; icon: LucideIcon }> = {
   pa: { label: "Personal assistant", icon: Bot },
   dots: { label: "Dots", icon: Grip },
   grok: { label: "Grok", icon: Sparkles },
+  phone: { label: "Phone call", icon: Phone },
 };
 const EXTERNAL = { label: "External", icon: Plug };
 
