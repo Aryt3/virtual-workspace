@@ -14,9 +14,72 @@ import type {
   TaskStatus,
   User,
 } from "../api/types";
+import { addDays, atZone, parseHHMM, today, weekdayOf, weekStart, zoned } from "../features/calendar/zone";
 
-const T0 = Date.parse("2026-12-18T08:00:00Z");
+// Runs, logs and decisions hang off a point six hours before the current hour, so a run reads "Running · 6h"
+// whenever the sample data is opened, and two windows opened in the same hour agree.
+const T0 = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 6 * 3_600_000;
 export const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
+
+// ---- the sample week ------------------------------------------------------------------------------------
+// Calendars, meetings and busy time are placed on Monday to Friday of the current week, on the team's clock
+// (Vienna). Nothing lands on the weekend, and every weekday keeps three stretches free for all four people
+// (11:30–12:30, 13:15–14:00, 16:00–17:00), so the team calendar always has an "everyone is free" band to show.
+
+const TZ = "Europe/Vienna";
+const MONDAY = weekStart(today(TZ));
+/** The weekday the sample data treats as today: Monday 0 to Friday 4. On a weekend it stays on Friday. */
+const TODAY = Math.min(weekdayOf(today(TZ)), 4);
+/** An instant this week on the team's clock: `weekTime(0, "09:30")` is Monday 09:30 in Vienna. */
+const weekTime = (weekday: number, time: string) => atZone(addDays(MONDAY, weekday), parseHHMM(time), TZ).toISOString();
+const span = (weekday: number, from: string, to: string) => ({ start: weekTime(weekday, from), end: weekTime(weekday, to) });
+
+const fmt = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hourCycle: "h23", ...options });
+const part = (f: Intl.DateTimeFormat, iso: string, type: string) => f.formatToParts(new Date(iso)).find((x) => x.type === type)?.value ?? "";
+const DAY = fmt({ weekday: "short", day: "numeric", month: "short" });
+const CLOCK = fmt({ hour: "2-digit", minute: "2-digit" });
+const ZONE = fmt({ hour: "2-digit", timeZoneName: "short" });
+const WEEKDAY = fmt({ weekday: "long" });
+/** "Thu 17 Dec" */
+const dayLabel = (iso: string) => `${part(DAY, iso, "weekday")} ${part(DAY, iso, "day")} ${part(DAY, iso, "month")}`;
+const clock = (iso: string) => CLOCK.format(new Date(iso));
+/** "Thu 17 Dec 14:00–14:30 CET", the way the backend's manager writes a slot. */
+const slotLabel = (slot: { start: string; end: string }) => `${dayLabel(slot.start)} ${clock(slot.start)}–${clock(slot.end)} ${part(ZONE, slot.start, "timeZoneName")}`;
+const moment = (iso: string) => `${dayLabel(iso)} ${clock(iso)}`;
+
+// The amber hold: Thursday early in the week, Friday from Thursday on, so it is still ahead on most days.
+const HOLD_DAY = TODAY <= 2 ? 3 : 4;
+const HOLD = span(HOLD_DAY, "14:00", "14:30");
+// The room meeting that is still collecting settles on the next working day, or later today on a Friday.
+const GO_LIVE_DAY = Math.min(TODAY + 1, 4);
+const GO_LIVE = TODAY < 4 ? span(GO_LIVE_DAY, "11:30", "12:00") : span(4, "16:00", "16:30");
+const GO_LIVE_WISH = TODAY < 4 ? "Tomorrow before lunch" : "This afternoon, after four";
+const RETRO = span(2, "15:00", "15:45");
+
+/** What `proposeInRoom` in the mock API books when the sample room's countdown ends. */
+export const goLiveOutcome = { slot: GO_LIVE, label: slotLabel(GO_LIVE), wish: GO_LIVE_WISH };
+
+// Busy time of the colleagues, as the busy-only route would return it: no titles, on the team's clock.
+const BUSY: [from: string, to: string][][] = [
+  [["09:00", "10:00"], ["14:00", "15:30"]],
+  [["10:30", "11:30"], ["15:00", "16:00"]],
+  [["08:30", "09:30"], ["14:30", "15:30"]],
+];
+const BUSY_OF: Record<string, number> = { "u-tomasz": 0, "u-aiko": 1, "u-jonas": 2 };
+
+/** Busy ranges for GET /api/pa/availability in mock mode: two blocks per person on each weekday of the window. */
+export function sampleBusy(userId: string, index: number, start: number, end: number): { start: string; end: string }[] {
+  const out: { start: string; end: string }[] = [];
+  const last = zoned(end - 1, TZ).day;
+  for (let day = zoned(start, TZ).day; day <= last; day = addDays(day, 1)) {
+    if (weekdayOf(day) > 4) continue;
+    for (const [from, to] of BUSY[BUSY_OF[userId] ?? index % BUSY.length]) {
+      const block = { start: atZone(day, parseHHMM(from), TZ).toISOString(), end: atZone(day, parseHHMM(to), TZ).toISOString() };
+      if (Date.parse(block.end) > start && Date.parse(block.start) < end) out.push(block);
+    }
+  }
+  return out;
+}
 
 const user = (id: string, name: string, expertise: string[], extra: Partial<User> = {}): User => ({
   id,
@@ -38,7 +101,7 @@ export function makeFixtures() {
     user("u-mara", "Mara Lindqvist", ["frontend", "react", "accessibility"], { phone_number: "+447700900123" }),
     user("u-tomasz", "Tomasz Wierzbicki", ["python", "backend", "postgres"], { pa_kind: "dots" }),
     user("u-aiko", "Aiko Brandt", ["devops", "docker", "payments"], { timezone: "Europe/London", pa_kind: "grok" }),
-    user("u-jonas", "Jonas Feld", ["product", "qa", "client"], { work_start: "08:00", work_end: "16:00" }),
+    user("u-jonas", "Jonas Feld", ["product", "qa", "client"], { work_start: "08:00" }),
   ];
 
   const project: Project = {
@@ -236,7 +299,7 @@ export function makeFixtures() {
       id: "d-meet",
       user_id: "u-mara",
       kind: "meeting_confirm",
-      question: "Checkout review with Halden: Thursday 14:00 to 14:30. Confirm?",
+      question: `Checkout review with Halden: ${WEEKDAY.format(new Date(HOLD.start))} 14:00 to 14:30. Confirm?`,
       options: ["confirm", "decline"],
       context: { meeting_id: "m-review" },
       status: "pending",
@@ -252,7 +315,6 @@ export function makeFixtures() {
   const ALL = "All PAs";
   const paOf = (id: string) => `${users.find((u) => u.id === id)!.name}'s PA`;
   const nameOf = (id: string) => users.find((u) => u.id === id)!.name;
-  const span = (day: number, from: string, to: string) => ({ start: `2026-12-${day}T${from}:00Z`, end: `2026-12-${day}T${to}:00Z` });
   const free = (id: string, min: number, slots: { start: string; end: string; preferred?: boolean }[]): Meeting["log"][number] => ({
     from: paOf(id),
     to: MGR,
@@ -270,36 +332,46 @@ export function makeFixtures() {
     data: { user_id: id, accepted: true, decided_by: by },
   });
 
-  const goLiveAsk = "Mara Lindqvist needs \"Payments go-live check\" (30 min) with Mara Lindqvist, Tomasz Wierzbicki, Aiko Brandt, between Fri 18 Dec 09:00 and Tue 22 Dec 18:00 (Europe/Vienna). Please send free time only, no event details.";
+  const goLiveWindow = { start: weekTime(TODAY, "09:00"), end: weekTime(4, "18:00") };
+  const goLiveAsk = `Mara Lindqvist needs "Payments go-live check" (30 min) with Mara Lindqvist, Tomasz Wierzbicki, Aiko Brandt, between ${moment(goLiveWindow.start)} and ${moment(goLiveWindow.end)} (Europe/Vienna). Please send free time only, no event details.`;
   const goLiveAway = "Tomasz Wierzbicki's dot did not answer within 60 s, so the workspace calendar answers for Tomasz Wierzbicki in this request.";
-  const goLiveWait = "Everyone's free time is in and 3 times work for all of you. If you have a preference, say it here: I will propose in 45 seconds, or sooner once everyone has spoken.";
-  const goLiveFree = [
-    free("u-mara", 31, [span(18, "13:00", "15:00"), span(21, "08:00", "09:30"), span(22, "12:00", "14:00"), { ...span(21, "16:00", "17:30"), preferred: false }]),
-    free("u-tomasz", 32, [span(21, "08:00", "11:00"), span(22, "09:00", "13:00")]),
-    free("u-aiko", 32, [span(21, "09:00", "10:30"), span(22, "12:30", "16:00")]),
-  ];
+  const goLiveWait = "Everyone's free time is in and a few times work for all of you. If you have a preference, say it here: I will propose in 45 seconds, or sooner once everyone has spoken.";
+  const goLiveFree =
+    TODAY < 4
+      ? [
+          free("u-mara", 31, [span(TODAY, "13:15", "14:00"), span(GO_LIVE_DAY, "11:30", "12:30"), { ...span(GO_LIVE_DAY, "17:00", "18:30"), preferred: false }]),
+          free("u-tomasz", 32, [span(GO_LIVE_DAY, "10:30", "14:00")]),
+          free("u-aiko", 32, [span(GO_LIVE_DAY, "11:30", "13:00"), span(GO_LIVE_DAY, "16:00", "17:00")]),
+        ]
+      : [
+          free("u-mara", 31, [span(4, "13:15", "14:00"), span(4, "16:00", "17:00"), { ...span(4, "17:00", "18:30"), preferred: false }]),
+          free("u-tomasz", 32, [span(4, "15:30", "17:00")]),
+          free("u-aiko", 32, [span(4, "16:00", "18:00")]),
+        ];
+  const retroLabel = slotLabel(RETRO);
+  const retroSummary = `"Sprint 3 retro" (45 min) is scheduled for ${retroLabel} with all four. Tomasz's dot was not connected, so the workspace calendar answered for him.`;
 
   const meetings: Meeting[] = [
     {
       id: "m-review",
       title: "Checkout review with Halden",
       status: "confirming",
-      slot_start: "2026-12-24T13:00:00Z",
-      slot_end: "2026-12-24T13:30:00Z",
+      slot_start: HOLD.start,
+      slot_end: HOLD.end,
       participant_ids: ["u-mara", "u-jonas"],
       project_id: project.id,
       organizer_id: "u-jonas",
       duration_minutes: 30,
-      window_start: "2026-12-21T08:00:00Z",
-      window_end: "2026-12-24T23:00:00Z",
+      window_start: weekTime(0, "09:00"),
+      window_end: weekTime(4, "17:00"),
       created_at: at(20),
       mode: "brokered",
       channel_id: null,
       log: [
-        { from: MGR, to: ALL, kind: "request", text: "Jonas Feld needs \"Checkout review with Halden\" (30 min) with Mara Lindqvist, Jonas Feld, between Mon 21 Dec 09:00 and Thu 24 Dec 17:00 (Europe/Vienna). Please send free time only, no event details.", at: at(20) },
-        free("u-jonas", 21, [span(23, "08:00", "09:00"), span(24, "12:00", "13:30")]),
-        free("u-mara", 21, [span(22, "09:00", "10:00"), span(24, "13:00", "15:00"), { ...span(24, "16:00", "17:30"), preferred: false }]),
-        { from: MGR, to: ALL, kind: "proposal", text: "Proposal 1: Thu 24 Dec 14:00–14:30 CET. The only time both are free; it is late in Jonas's day, so Mara is asked to confirm it herself.", at: at(23), data: { slot: span(24, "13:00", "13:30") } },
+        { from: MGR, to: ALL, kind: "request", text: `Jonas Feld needs "Checkout review with Halden" (30 min) with Mara Lindqvist, Jonas Feld, between ${moment(weekTime(0, "09:00"))} and ${moment(weekTime(4, "17:00"))} (Europe/Vienna). Please send free time only, no event details.`, at: at(20) },
+        free("u-jonas", 21, [span(HOLD_DAY - 1, "09:00", "10:00"), span(HOLD_DAY, "13:00", "14:30")]),
+        free("u-mara", 21, [span(HOLD_DAY - 1, "13:15", "14:00"), span(HOLD_DAY, "14:00", "14:30"), { ...span(HOLD_DAY, "17:00", "18:30"), preferred: false }]),
+        { from: MGR, to: ALL, kind: "proposal", text: `Proposal 1: ${slotLabel(HOLD)}. The only time both are free; it is close to the client's deadline, so Mara is asked to confirm it herself.`, at: at(23), data: { slot: HOLD } },
         yes("u-jonas", 24),
       ],
     },
@@ -313,8 +385,8 @@ export function makeFixtures() {
       project_id: project.id,
       organizer_id: "u-mara",
       duration_minutes: 30,
-      window_start: "2026-12-18T08:00:00Z",
-      window_end: "2026-12-22T23:00:00Z",
+      window_start: goLiveWindow.start,
+      window_end: goLiveWindow.end,
       created_at: at(30),
       mode: "channel",
       channel_id: "c-golive",
@@ -333,36 +405,37 @@ export function makeFixtures() {
       id: "m-retro",
       title: "Sprint 3 retro",
       status: "scheduled",
-      slot_start: "2026-12-19T14:00:00Z",
-      slot_end: "2026-12-19T14:45:00Z",
+      slot_start: RETRO.start,
+      slot_end: RETRO.end,
       participant_ids: ["u-mara", "u-tomasz", "u-aiko", "u-jonas"],
       project_id: project.id,
       organizer_id: "u-mara",
       duration_minutes: 45,
-      window_start: "2026-12-18T08:00:00Z",
-      window_end: "2026-12-19T23:00:00Z",
+      window_start: weekTime(0, "09:00"),
+      window_end: weekTime(2, "18:00"),
       created_at: at(-300),
       mode: "brokered",
       channel_id: null,
-      summary: "\"Sprint 3 retro\" (45 min) is scheduled for Sat 19 Dec 15:00–15:45 CET with all four. Tomasz's dot was not connected, so the workspace calendar answered for him.",
+      summary: retroSummary,
       log: [
-        { from: MGR, to: ALL, kind: "request", text: "Mara Lindqvist needs \"Sprint 3 retro\" (45 min) with Mara Lindqvist, Tomasz Wierzbicki, Aiko Brandt, Jonas Feld, between Fri 18 Dec 09:00 and Sat 19 Dec 23:00 (Europe/Vienna). Please send free time only, no event details.", at: at(-300) },
-        free("u-aiko", -299, [span(19, "14:00", "16:00")]),
+        { from: MGR, to: ALL, kind: "request", text: `Mara Lindqvist needs "Sprint 3 retro" (45 min) with Mara Lindqvist, Tomasz Wierzbicki, Aiko Brandt, Jonas Feld, between ${moment(weekTime(0, "09:00"))} and ${moment(weekTime(2, "18:00"))} (Europe/Vienna). Please send free time only, no event details.`, at: at(-300) },
+        free("u-aiko", -299, [span(2, "15:00", "17:00")]),
         { from: paOf("u-tomasz"), to: MGR, kind: "note", text: "Tomasz Wierzbicki has no dot connected yet, so the workspace calendar answers for Tomasz Wierzbicki.", at: at(-299), data: { user_id: "u-tomasz" } },
-        free("u-tomasz", -298, [span(19, "13:00", "15:00")]),
-        free("u-mara", -298, [span(18, "13:00", "14:00"), span(19, "14:00", "17:00")]),
-        free("u-jonas", -297, [span(19, "12:00", "15:00")]),
-        { from: MGR, to: ALL, kind: "proposal", text: "Proposal 1: Sat 19 Dec 15:00–15:45 CET. The one stretch all four have free.", at: at(-295), data: { slot: span(19, "14:00", "14:45") } },
+        free("u-tomasz", -298, [span(2, "14:00", "16:00")]),
+        free("u-mara", -298, [span(1, "13:15", "15:00"), span(2, "15:00", "17:00")]),
+        free("u-jonas", -297, [span(2, "13:00", "16:00")]),
+        { from: MGR, to: ALL, kind: "proposal", text: `Proposal 1: ${retroLabel}. The one stretch all four have free.`, at: at(-295), data: { slot: RETRO } },
         yes("u-aiko", -294),
         yes("u-tomasz", -294),
         yes("u-jonas", -294),
         yes("u-mara", -293),
-        { from: MGR, to: ALL, kind: "confirm", text: "Confirmed: \"Sprint 3 retro\" on Sat 19 Dec 15:00–15:45 CET. It is in every calendar.", at: at(-292), data: { slot: span(19, "14:00", "14:45") } },
-        { from: MGR, to: "Project manager", kind: "summary", text: "\"Sprint 3 retro\" (45 min) is scheduled for Sat 19 Dec 15:00–15:45 CET with all four. Tomasz's dot was not connected, so the workspace calendar answered for him.", at: at(-291) },
+        { from: MGR, to: ALL, kind: "confirm", text: `Confirmed: "Sprint 3 retro" on ${retroLabel}. It is in every calendar.`, at: at(-292), data: { slot: RETRO } },
+        { from: MGR, to: "Project manager", kind: "summary", text: retroSummary, at: at(-291) },
       ],
     },
   ];
 
+  const walkthrough = [span(GO_LIVE_DAY, "11:30", "12:00"), span(GO_LIVE_DAY, "13:15", "13:45")];
   const channels: Channel[] = [
     {
       id: "c-golive",
@@ -380,7 +453,7 @@ export function makeFixtures() {
         { id: "cm4", from_kind: "pa", from_user_id: "u-tomasz", text: `${goLiveFree[1]!.text} Tomasz Wierzbicki works 09:00–17:00 Europe/Vienna.`, at: at(32) },
         { id: "cm5", from_kind: "pa", from_user_id: "u-aiko", text: `${goLiveFree[2]!.text} Aiko Brandt works 09:00–17:00 Europe/London.`, at: at(32) },
         { id: "cm6", from_kind: "manager", from_user_id: null, text: goLiveWait, at: at(33) },
-        { id: "cm7", from_kind: "human", from_user_id: "u-tomasz", text: "Monday morning before the deploy would suit me best.", at: at(35) },
+        { id: "cm7", from_kind: "human", from_user_id: "u-tomasz", text: `${GO_LIVE_WISH} would suit me best, before the deploy.`, at: at(35) },
       ],
     },
     {
@@ -394,12 +467,12 @@ export function makeFixtures() {
       created_at: at(-120),
       messages: [
         { id: "cp1", from_kind: "manager", from_user_id: null, text: "Goal: Agree which week the peak pricing endpoint goes live. In this room: Mara Lindqvist, Tomasz Wierzbicki, Jonas Feld and their PAs. PAs speak for their owners and share free time and preferences only, never what is in a calendar. I will call the decision and close the channel once it is settled.", at: at(-120) },
-        { id: "cp2", from_kind: "human", from_user_id: "u-jonas", text: "The client would like it before their January campaign. Can we walk through it on Monday?", at: at(-118) },
-        { id: "cp3", from_kind: "manager", from_user_id: null, text: "Checking Monday 21 Dec for a 30-minute walkthrough. PAs, please post free time.", at: at(-118) },
-        { id: "cp4", from_kind: "pa", from_user_id: "u-mara", text: "Mara Lindqvist is free: Mon 21 Dec 09:00–10:30 CET; Mon 21 Dec 13:00–15:00 CET.", at: at(-117) },
-        { id: "cp5", from_kind: "pa", from_user_id: "u-tomasz", text: "Tomasz Wierzbicki is free: Mon 21 Dec 09:00–12:00 CET.", at: at(-117) },
-        { id: "cp6", from_kind: "pa", from_user_id: "u-jonas", text: "Jonas Feld is free: Mon 21 Dec 08:00–10:00 CET; Mon 21 Dec 14:00–16:00 CET.", at: at(-117) },
-        { id: "cp7", from_kind: "manager", from_user_id: null, text: "Everyone is free for 30 min at: Mon 21 Dec 09:00–09:30 CET; Mon 21 Dec 09:30–10:00 CET.", at: at(-116) },
+        { id: "cp2", from_kind: "human", from_user_id: "u-jonas", text: "The client would like it before their January campaign. Can we walk through it this week?", at: at(-118) },
+        { id: "cp3", from_kind: "manager", from_user_id: null, text: `Checking ${dayLabel(walkthrough[0]!.start)} for a 30-minute walkthrough. PAs, please post free time.`, at: at(-118) },
+        { id: "cp4", from_kind: "pa", from_user_id: "u-mara", text: `Mara Lindqvist is free: ${slotLabel(span(GO_LIVE_DAY, "11:30", "12:30"))}; ${slotLabel(span(GO_LIVE_DAY, "13:15", "14:00"))}.`, at: at(-117) },
+        { id: "cp5", from_kind: "pa", from_user_id: "u-tomasz", text: `Tomasz Wierzbicki is free: ${slotLabel(span(GO_LIVE_DAY, "10:30", "14:00"))}.`, at: at(-117) },
+        { id: "cp6", from_kind: "pa", from_user_id: "u-jonas", text: `Jonas Feld is free: ${slotLabel(span(GO_LIVE_DAY, "09:30", "14:30"))}.`, at: at(-117) },
+        { id: "cp7", from_kind: "manager", from_user_id: null, text: `Everyone is free for 30 min at: ${walkthrough.map(slotLabel).join("; ")}.`, at: at(-116) },
       ],
     },
   ];
@@ -422,20 +495,20 @@ export function makeFixtures() {
   return { users, projects: [project], tasks, nodes, runs, logs, decisions, meetings, channels, memory, phone, calendar: makeCalendar("u-mara") };
 }
 
-// ---- calendar: Mara's own events, five weeks of weekdays around T0 (Vienna winter time, UTC+1) ----------
+// ---- calendar: Mara's own events, Monday to Friday of last week, this week and the two after ------------
 
-const CALENDAR_EXTRAS: [title: string, hour: number, minutes: number, attendees?: string[]][][] = [
-  [["Halden weekly", 10, 60, ["Halden Ferry Co."]], ["Focus: checkout flow", 14, 120]],
-  [["1:1 with Jonas", 11, 30, ["Jonas Feld"]], ["Accessibility clinic", 15, 45]],
-  [["Design review: seat map", 10, 60, ["Jonas Feld", "Aiko Brandt"]], ["Dentist", 16, 60]],
-  [["Sprint planning", 9.75, 75], ["Payments sync", 14.5, 30, ["Aiko Brandt"]]],
-  [["Focus: vehicle picker", 10, 90], ["Demo prep", 15, 60]],
+const CALENDAR_EXTRAS: [title: string, from: string, minutes: number, attendees?: string[]][][] = [
+  [["Halden weekly", "10:00", 60, ["Halden Ferry Co."]], ["Focus: checkout flow", "14:00", 90]],
+  [["1:1 with Jonas", "11:00", 30, ["Jonas Feld"]], ["Accessibility clinic", "15:00", 45]],
+  [["Dentist", "08:00", 60], ["Design review: seat map", "10:00", 60, ["Jonas Feld", "Aiko Brandt"]]],
+  [["Sprint planning", "09:45", 75], ["Payments sync", "14:30", 30, ["Aiko Brandt"]]],
+  [["Focus: vehicle picker", "10:00", 90], ["Demo prep", "14:30", 60]],
 ];
 
 function makeCalendar(userId: string): CalendarEvent[] {
   const out: CalendarEvent[] = [];
-  const add = (day: number, title: string, hour: number, minutes: number, attendees: string[] = []) => {
-    const start = day + (hour - 1) * 3_600_000; // Vienna is UTC+1 in winter
+  const add = (weekday: number, title: string, from: string, minutes: number, attendees: string[] = []) => {
+    const start = Date.parse(weekTime(weekday, from));
     out.push({
       id: `ev-${out.length + 1}`,
       user_id: userId,
@@ -448,14 +521,13 @@ function makeCalendar(userId: string): CalendarEvent[] {
       meeting_id: null,
     });
   };
-  const first = Date.parse("2026-12-07T00:00:00Z"); // a Monday
-  for (let i = 0; i < 35; i++) {
-    const weekday = i % 7;
-    if (weekday > 4) continue;
-    const day = first + i * 86_400_000;
-    add(day, "Team standup", 9.5, 15);
-    add(day, "Lunch", 12.5, 45);
-    for (const [title, hour, minutes, attendees] of CALENDAR_EXTRAS[(weekday + Math.floor(i / 7)) % 5]) add(day, title, hour, minutes, attendees);
+  for (let week = -1; week <= 2; week++) {
+    for (let weekday = 0; weekday < 5; weekday++) {
+      const day = week * 7 + weekday;
+      add(day, "Team standup", "09:30", 15);
+      add(day, "Lunch", "12:30", 45);
+      for (const [title, from, minutes, attendees] of CALENDAR_EXTRAS[weekday]) add(day, title, from, minutes, attendees);
+    }
   }
   return out;
 }

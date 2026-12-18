@@ -9,7 +9,7 @@
  */
 import { ApiError, getToken } from "../api/client";
 import type { AgentNode, CalendarEvent, Channel, ChannelMessage, Decision, LiveEvent, Meeting, Run, Task } from "../api/types";
-import { makeFixtures } from "./fixtures";
+import { goLiveOutcome, makeFixtures, sampleBusy } from "./fixtures";
 
 const FLAG = "workbench.mock";
 
@@ -265,27 +265,6 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
     return out(made);
   }
   if ((r = m(/^\/api\/projects\/([^/]+)\/memory$/))) return out(d.memory);
-  // My own calendar (owner only on the real backend): a plain working day, today, plus tomorrow morning.
-  if ((r = m(/^\/api\/pa\/calendar\/([^/]+)$/)) && method === "GET") {
-    const day = (offset: number, h: number, min: number) => {
-      const t = new Date();
-      t.setDate(t.getDate() + offset);
-      t.setHours(h, min, 0, 0);
-      return t.toISOString();
-    };
-    const ev = (id: string, title: string, offset: number, h: number, min: number, len: number) => {
-      const start = day(offset, h, min);
-      return { id, user_id: r![1], title, start, end: new Date(Date.parse(start) + len * 60_000).toISOString(), attendees: [], notes: "", source: "seed", meeting_id: null };
-    };
-    return out([
-      ev("ev1", "Team standup", 0, 9, 30, 15),
-      ev("ev2", "Halden weekly", 0, 11, 0, 45),
-      ev("ev3", "Lunch", 0, 12, 30, 45),
-      ev("ev4", "Accessibility review", 0, 15, 0, 60),
-      ev("ev5", "Focus: checkout polish", 0, 16, 30, 90),
-      ev("ev6", "Team standup", 1, 9, 30, 15),
-    ]);
-  }
   if ((r = m(/^\/api\/tasks\/([^/]+)$/))) {
     const t = d.tasks.find((x) => x.id === r![1]) ?? notFound(path);
     if (method === "DELETE") {
@@ -358,20 +337,11 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
 
   // pa
   if (path === "/api/pa/availability") {
-    // Two fixed busy blocks per person per day of the window: enough to draw the team calendar.
+    // Busy blocks only, on weekdays, leaving the same stretches free for everyone (see fixtures.ts).
     const start = new Date(params.get("start") ?? now());
     const end = new Date(params.get("end") ?? now());
     const busy: Record<string, { start: string; end: string }[]> = {};
-    (params.get("user_ids") ?? "").split(",").filter(Boolean).forEach((uid, i) => {
-      busy[uid] = [];
-      for (let day = new Date(start); day < end; day = new Date(day.getTime() + 86400_000)) {
-        for (const [h, len] of [[9 + (i % 3), 1], [13 + ((i * 2) % 3), 1.5]]) {
-          const s = new Date(day.getTime() + 12 * 3600_000); // noon of the asked day, whatever zone the window was cut in
-          s.setUTCHours(h, 0, 0, 0);
-          busy[uid].push({ start: s.toISOString(), end: new Date(s.getTime() + len * 3600_000).toISOString() });
-        }
-      }
-    });
+    (params.get("user_ids") ?? "").split(",").filter(Boolean).forEach((uid, i) => (busy[uid] = sampleBusy(uid, i, start.getTime(), end.getTime())));
     return out({ start: start.toISOString(), end: end.toISOString(), busy });
   }
   if ((r = m(/^\/api\/pa\/calendar\/([^/]+)$/))) {
@@ -687,7 +657,7 @@ function proposeInRoom(mt: Meeting) {
   // The sample meeting that is already waiting when the page loads.
   const d = getDb();
   const room = d.channels.find((c) => c.id === mt.channel_id);
-  const slot = { start: "2026-12-21T08:00:00Z", end: "2026-12-21T08:30:00Z" };
+  const { slot, label, wish } = goLiveOutcome;
   const post = (text: string, kind: string, data?: Meeting["log"][number]["data"]) => {
     mt.log = [...mt.log, { from: MANAGER, to: "All PAs", kind, text, at: now(), data }];
     emit("meeting.updated", mt);
@@ -696,11 +666,11 @@ function proposeInRoom(mt: Meeting) {
   mt.status = "confirming";
   mt.slot_start = slot.start;
   mt.slot_end = slot.end;
-  post("Proposal 1: Mon 21 Dec 09:00–09:30 CET. Monday morning, before the deploy, as Tomasz asked.", "proposal", { slot });
+  post(`Proposal 1: ${label}. ${wish}, before the deploy, as Tomasz asked.`, "proposal", { slot });
   setTimeout(() => {
     mt.status = "scheduled";
-    mt.summary = "\"Payments go-live check\" is scheduled for Mon 21 Dec 09:00–09:30 CET. Tomasz asked for Monday morning.";
-    post("Confirmed: \"Payments go-live check\" on Mon 21 Dec 09:00–09:30 CET. It is in every calendar.", "confirm", { slot });
+    mt.summary = `"Payments go-live check" is scheduled for ${label}. Tomasz asked for a time before the deploy.`;
+    post(`Confirmed: "Payments go-live check" on ${label}. It is in every calendar.`, "confirm", { slot });
     if (room) {
       room.status = "resolved";
       room.summary = mt.summary;
