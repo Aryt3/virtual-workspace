@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, isMissing } from "../api/client";
 import { keys, useUserMap, useUsers } from "../api/hooks";
 import type { Channel, ChannelMessage, ID, Meeting, MeetingLogEntry, MeetingMode, User } from "../api/types";
-import { Avatar, clock, Empty, firstName, QueryState, slot, Status, timeAgo } from "../components/ui";
+import { Avatar, clock, Empty, firstName, QueryState, scrollToEnd, slot, Status, timeAgo } from "../components/ui";
 import { useLive } from "../live/useLive";
 import { useCurrentProject, useMe } from "../session";
 
@@ -387,7 +387,7 @@ function ChannelView({ channelId, embedded }: { channelId: ID; embedded?: boolea
   });
   const count = ch.data?.messages.length ?? 0;
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
+    scrollToEnd(end.current);
   }, [count]);
 
   if (ch.isLoading || ch.isError || !ch.data)
@@ -490,7 +490,7 @@ function PaChat() {
     onSuccess: (r) => setLog((l) => [...l, { who: "pa", text: r.reply }]),
   });
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
+    scrollToEnd(end.current);
   }, [log.length]);
   const unavailable = send.isError && isMissing(send.error);
   return (

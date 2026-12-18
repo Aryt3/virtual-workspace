@@ -5,7 +5,7 @@ import { api, ApiError, isMissing } from "../api/client";
 import { keys, useApplyTask, useTask, useUserMap } from "../api/hooks";
 import type { AgentNode, ID, Run, RunLogEntry, Task, User } from "../api/types";
 import { AgentTree } from "../components/AgentTree";
-import { Avatar, clock, Empty, QueryState, SourceBadge, Status } from "../components/ui";
+import { Avatar, clock, Empty, QueryState, scrollToEnd, SourceBadge, Status } from "../components/ui";
 import { applyNode } from "../live/applyNode";
 import { useLive } from "../live/useLive";
 import { mockEnabled } from "../mock";
@@ -286,7 +286,7 @@ function LogPanel({ log, nodes, selected, onClear }: { log: RunLogEntry[]; nodes
   const box = useRef<HTMLOListElement>(null);
   useEffect(() => {
     const el = box.current;
-    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 80) end.current?.scrollIntoView({ block: "end" });
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 80) scrollToEnd(end.current);
   }, [shown.length]);
   return (
     <div className="panel log">

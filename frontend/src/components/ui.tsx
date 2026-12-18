@@ -249,3 +249,15 @@ export function slot(start: string | null, end: string | null) {
 }
 
 export const EXPERTISE_LABEL = (tag: string) => tag.replace(/_/g, " ");
+
+/** Scroll the nearest scrollable box around `el` to its end, without scrolling the page itself
+ *  (scrollIntoView would also move the window and hide the page header). */
+export function scrollToEnd(el: HTMLElement | null) {
+  for (let box = el?.parentElement; box && box !== document.body; box = box.parentElement) {
+    const oy = getComputedStyle(box).overflowY;
+    if ((oy === "auto" || oy === "scroll") && box.scrollHeight > box.clientHeight) {
+      box.scrollTop = box.scrollHeight;
+      return;
+    }
+  }
+}
