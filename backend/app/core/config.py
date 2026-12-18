@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     # Dev mode: requests may identify the user with a bare X-User-Id header, nothing returns 401,
     # and the demo seed and one-click demo login are available. Never enable on a public server.
     dev_mode: bool = False
+    # When set, creating an account needs this code. Set it on any public server.
+    signup_code: str = ""
+    # Create a first project with familiar tasks when the workspace has none (see board/starter.py).
+    starter_project: bool = False
     cors_origins: list[str] = ["http://localhost:5173"]
 
 

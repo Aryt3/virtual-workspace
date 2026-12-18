@@ -305,3 +305,15 @@ async def test_get_single_task(client):
     assert res.json()["title"] == "Read me"
     assert res.json()["created_at"].endswith("+00:00")  # stored naive in SQLite, served as UTC
     assert (await client.get("/api/tasks/nope")).status_code == 404
+
+
+async def test_starter_project_is_created_once_and_has_no_people(client):
+    from app.modules.board import starter
+
+    assert await starter.ensure() is True
+    assert await starter.ensure() is False
+    projects = (await client.get("/api/projects")).json()
+    assert [p["name"] for p in projects] == ["Website relaunch"]
+    tasks = (await client.get(f"/api/projects/{projects[0]['id']}/tasks")).json()
+    assert len(tasks) == len(starter.STARTER_TASKS) and all(t["assignee_id"] is None for t in tasks)
+    assert (await client.get("/api/users")).json() == []
