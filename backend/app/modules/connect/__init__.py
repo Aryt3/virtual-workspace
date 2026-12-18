@@ -16,7 +16,7 @@ This module is the transport behind the pa module's `dots` and `grok` adapters, 
 
 from app.modules.pa import adapters as _pa_adapters
 
-from . import auth, inbox
+from . import auth, inbox, mcp_server
 from . import models as _models  # noqa: F401  (registers the module's tables)
 from .routes import router
 
@@ -27,3 +27,4 @@ _pa_adapters.set_external_inbox(inbox)
 
 async def startup() -> None:
     await auth.load()
+    await mcp_server.start()

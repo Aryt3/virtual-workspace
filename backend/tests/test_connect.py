@@ -491,3 +491,24 @@ async def test_reported_sub_agents_join_the_tree_under_their_owners_pa(client):
     assert nodes[node.parent_id].name == "Ben's dot" and nodes[node.parent_id].source == "dots"
     assert sub.parent_id == node.id and sub.owner_user_id == ben["id"]
     assert sorted(n.source for n in nodes.values() if "researcher-1" in (n.external_id or "")) == ["dots", "grok"]
+
+
+# ---- the door ---------------------------------------------------------------------------------------
+
+
+async def test_every_external_endpoint_requires_a_valid_token(client):
+    ben = (await trio(client))[1]
+    good = await connect(client, ben, "dots")
+    token = good["Authorization"].removeprefix("Bearer ")
+    paths = (("GET", "/api/connect/inbox"), ("POST", "/api/connect/inbox/x/reply"),
+             ("POST", "/api/connect/manager/chat"), ("GET", "/api/connect/channels"),
+             ("GET", "/api/connect/channels/x"), ("POST", "/api/connect/channels/x/messages"),
+             ("GET", "/api/connect/tasks/matching"), ("POST", "/api/connect/decisions/x/answer"),
+             ("POST", "/api/connect/agents"), ("POST", "/mcp"), ("GET", "/mcp"))
+    for bad in ({}, {"Authorization": "Bearer wsp_nope"}, {"Authorization": token}, {"X-User-Id": ben["id"]}):
+        for method, path in paths:
+            assert (await client.request(method, path, headers=bad, json={})).status_code == 401, (bad, path)
+    assert (await client.get("/api/connect/inbox", headers=good)).status_code == 200
+    await client.post("/api/connect/token", headers={"X-User-Id": ben["id"]})  # rotated: the old token is dead
+    for method, path in paths:
+        assert (await client.request(method, path, headers=good, json={})).status_code == 401, path

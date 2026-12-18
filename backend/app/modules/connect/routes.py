@@ -7,6 +7,7 @@ from app.core.models import User
 from app.core.users import current_user
 
 from . import auth, inbox, service
+from .mcp_server import endpoint as mcp_endpoint
 
 router = APIRouter(tags=["connect"])
 
@@ -136,3 +137,10 @@ async def report_agent(body: AgentIn, user: PA) -> dict:
         return await service.report_agent(user, **body.model_dump())
     except service.ConnectError as exc:
         _raise(exc)
+
+
+# ---- MCP (Streamable HTTP) ---------------------------------------------------------------------------
+
+# A plain Starlette route whose endpoint is an ASGI app: `include_router` carries it into the main app, so
+# the MCP server sits at /mcp without any change to main.py.
+router.add_route("/mcp", mcp_endpoint, methods=["GET", "POST", "DELETE"], include_in_schema=False)
