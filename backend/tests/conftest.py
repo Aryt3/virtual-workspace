@@ -1,6 +1,7 @@
 import os
 
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
+os.environ["DEV_MODE"] = "true"  # module tests identify users with X-User-Id; test_auth covers real logins
 
 import pytest
 from httpx import ASGITransport, AsyncClient

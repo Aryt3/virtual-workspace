@@ -25,6 +25,8 @@ class User(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
     name: Mapped[str] = mapped_column(String)
     email: Mapped[str] = mapped_column(String, unique=True)
+    username: Mapped[str | None] = mapped_column(String, unique=True, nullable=True)  # login name; None = no login
+    password_hash: Mapped[str | None] = mapped_column(String, nullable=True)  # never serialized
     expertise: Mapped[list] = mapped_column(JSON, default=list)  # ["frontend", "python", ...]
     phone_number: Mapped[str | None] = mapped_column(String, nullable=True)  # E.164, for the AgentPhone connector
     timezone: Mapped[str] = mapped_column(String, default="Europe/Vienna")
@@ -33,6 +35,16 @@ class User(Base):
     pa_kind: Mapped[str] = mapped_column(String, default="builtin")  # builtin | dots | grok
     pa_config: Mapped[dict] = mapped_column(JSON, default=dict)  # adapter-specific settings
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class AuthSession(Base):
+    """A login. The browser holds the token; we store only its hash."""
+
+    __tablename__ = "auth_sessions"
+    token_hash: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Project(Base):
@@ -104,9 +116,14 @@ class Decision(Base):
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+PRIVATE_COLUMNS = {"password_hash", "token_hash"}
+
+
 def to_dict(obj) -> dict:
     out = {}
     for col in obj.__table__.columns:
+        if col.name in PRIVATE_COLUMNS:
+            continue
         val = getattr(obj, col.name)
         if isinstance(val, datetime):
             # SQLite hands back naive datetimes; every stored datetime is UTC, so say so in the API.
