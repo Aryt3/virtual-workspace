@@ -45,6 +45,28 @@ export function useAddEvent(userId: ID) {
   );
 }
 
+/** Keep every cached range of my calendar in step after an event of mine was edited or deleted. */
+export function useEventCache(userId: ID) {
+  const qc = useQueryClient();
+  const add = useAddEvent(userId);
+  const remove = useCallback(
+    (eventId: ID) => {
+      qc.setQueriesData<CalendarEvent[]>({ queryKey: ["calendar", userId] }, (list) => list?.filter((e) => e.id !== eventId));
+      // My busy time in the team view changed with it.
+      void qc.invalidateQueries({ queryKey: ["availability"] });
+    },
+    [qc, userId],
+  );
+  const replace = useCallback(
+    (event: CalendarEvent) => {
+      remove(event.id);
+      add(event);
+    },
+    [remove, add],
+  );
+  return { replace, remove };
+}
+
 /** Every meeting I take part in, kept current by `meeting.updated`. */
 export function useMyMeetings(me: User) {
   const qc = useQueryClient();

@@ -10,7 +10,7 @@ from app.core.models import User
 from app.core.users import current_user
 
 from . import channels, chat, room, seed, service
-from .calendar import provider_for
+from .calendar import MeetingEvent, provider_for
 from .models import MemoryEntry, memory_dict
 from .slots import merge
 
@@ -65,6 +65,48 @@ async def add_event(user_id: str, body: EventIn, user: User = Depends(current_us
     if end <= start:
         raise HTTPException(422, "end must be after start")
     return await provider_for(user).create_event(user_id, body.title, start, end, body.attendees, body.notes)
+
+
+class EventPatch(BaseModel):
+    title: str | None = Field(None, min_length=1)
+    start: datetime | None = None
+    end: datetime | None = None
+    attendees: list[str] | None = None
+    notes: str | None = None
+
+
+MEETING_EVENT = "This event belongs to a scheduled meeting and cannot be changed here"
+
+
+@router.patch("/api/pa/calendar/{user_id}/events/{event_id}")
+async def edit_event(user_id: str, event_id: str, body: EventPatch,
+                     user: User = Depends(current_user)) -> dict:  # noqa: B008
+    _owner(user_id, user)
+    changes = {key: value for key, value in body.model_dump(exclude_unset=True).items() if value is not None}
+    for key in ("start", "end"):
+        if key in changes:
+            changes[key] = _aware(changes[key], user.timezone)
+    try:
+        event = await provider_for(user).update_event(user_id, event_id, changes)
+    except MeetingEvent:
+        raise HTTPException(409, MEETING_EVENT) from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if not event:
+        raise HTTPException(404, "Event not found")
+    return event
+
+
+@router.delete("/api/pa/calendar/{user_id}/events/{event_id}")
+async def remove_event(user_id: str, event_id: str, user: User = Depends(current_user)) -> dict:  # noqa: B008
+    _owner(user_id, user)
+    try:
+        found = await provider_for(user).delete_event(user_id, event_id)
+    except MeetingEvent:
+        raise HTTPException(409, MEETING_EVENT) from None
+    if not found:
+        raise HTTPException(404, "Event not found")
+    return {"ok": True}
 
 
 @router.get("/api/pa/availability")

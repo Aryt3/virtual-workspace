@@ -183,6 +183,11 @@ export const api = {
     request<CalendarEvent[]>("GET", `/api/pa/calendar/${userId}${q({ start, end })}`),
   createCalendarEvent: (userId: ID, body: CalendarEventIn) =>
     request<CalendarEvent>("POST", `/api/pa/calendar/${userId}/events`, body),
+  /** Change my own event. One that a scheduled meeting wrote answers 409: it follows the meeting. */
+  patchCalendarEvent: (userId: ID, eventId: ID, body: Partial<CalendarEventIn>) =>
+    request<CalendarEvent>("PATCH", `/api/pa/calendar/${userId}/events/${eventId}`, body),
+  deleteCalendarEvent: (userId: ID, eventId: ID) =>
+    request<unknown>("DELETE", `/api/pa/calendar/${userId}/events/${eventId}`),
   memory: (projectId: ID) => request<MemoryEntry[]>("GET", `/api/projects/${projectId}/memory`),
   channels: (params: { project_id?: ID; user_id?: ID }) => request<Channel[]>("GET", `/api/pa/channels${q(params)}`),
   channel: (id: ID) => request<Channel>("GET", `/api/pa/channels/${id}`),

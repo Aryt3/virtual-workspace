@@ -1,13 +1,15 @@
 import { ArrowRight, Lock, NotebookText, Users } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { firstName, useUserMap } from "@/api/hooks";
 import type { CalendarEvent, Meeting, User } from "@/api/types";
 import { DecisionActions, formatRange, formatTime, StatusBadge, StatusDot, UserAvatarGroup, UserLabel } from "@/components/app";
+import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type { Hold } from "./data";
+import { DeleteEvent, EditEvent } from "./EditEvent";
 
 /*
  * What sits on the grid. Four looks, each meaning one thing:
@@ -53,8 +55,22 @@ const span = (start: string, end: string) => `${formatTime(start)}–${formatTim
 
 export function EventBlock({ event }: { event: CalendarEvent }) {
   const size = density(event.start, event.end);
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
+  // An event a scheduled meeting wrote follows the meeting; it is not changed here.
+  const editable = !event.meeting_id && event.source !== "meeting";
+  const close = () => {
+    setOpen(false);
+    setMode("view");
+  };
   return (
-    <Popover>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setMode("view");
+      }}
+    >
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -65,21 +81,35 @@ export function EventBlock({ event }: { event: CalendarEvent }) {
         </button>
       </PopoverTrigger>
       <PopoverContent side="right" align="start" className="w-72 p-3">
-        <Detail title={event.title} when={formatRange(event.start, event.end)}>
-          {event.attendees.length > 0 && (
-            <Row icon={Users}>
-              <span>{event.attendees.join(", ")}</span>
+        {mode === "edit" && <EditEvent event={event} onDone={close} />}
+        {mode === "delete" && <DeleteEvent event={event} onCancel={() => setMode("view")} onDone={close} />}
+        {mode === "view" && (
+          <Detail title={event.title} when={formatRange(event.start, event.end)}>
+            {event.attendees.length > 0 && (
+              <Row icon={Users}>
+                <span>{event.attendees.join(", ")}</span>
+              </Row>
+            )}
+            {event.notes && (
+              <Row icon={NotebookText}>
+                <span className="whitespace-pre-wrap">{event.notes}</span>
+              </Row>
+            )}
+            <Row icon={Lock}>
+              <span className="text-muted-foreground">Only you and your PA see this. Others see “Busy”.</span>
             </Row>
-          )}
-          {event.notes && (
-            <Row icon={NotebookText}>
-              <span className="whitespace-pre-wrap">{event.notes}</span>
-            </Row>
-          )}
-          <Row icon={Lock}>
-            <span className="text-muted-foreground">Only you and your PA see this. Others see “Busy”.</span>
-          </Row>
-        </Detail>
+            {editable && (
+              <div className="flex items-center justify-end gap-2">
+                <Button type="button" variant="ghost" size="sm" onClick={() => setMode("delete")}>
+                  Delete
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => setMode("edit")}>
+                  Edit
+                </Button>
+              </div>
+            )}
+          </Detail>
+        )}
       </PopoverContent>
     </Popover>
   );

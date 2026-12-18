@@ -169,6 +169,44 @@ async def test_calendar_is_owner_only(client):
     assert (await client.post(f"{url}/events", json=body, headers={"X-User-Id": ben["id"]})).status_code == 403
 
 
+async def test_calendar_events_can_be_edited_and_deleted_by_their_owner(client):
+    users = await trio(client)
+    alice, ben = users[:2]
+    mine, other = {"X-User-Id": alice["id"]}, {"X-User-Id": ben["id"]}
+    event = await add_event(client, alice, "Dentist", at(9), at(10), notes="bring x-rays")
+    url = f"/api/pa/calendar/{alice['id']}/events/{event['id']}"
+
+    moved = await client.patch(url, json={"title": "Dentist (moved)", "start": at(11).isoformat(),
+                                          "end": at(12).isoformat()}, headers=mine)
+    assert moved.status_code == 200, moved.text
+    assert moved.json() == {**event, "title": "Dentist (moved)", "start": at(11).isoformat(),
+                            "end": at(12).isoformat()}  # notes and the rest are untouched
+    assert (await client.patch(url, json={"notes": ""}, headers=mine)).json()["notes"] == ""
+    assert [(e["title"], e["start"]) for e in await calendar(client, alice)] == [("Dentist (moved)", at(11).isoformat())]
+
+    assert (await client.patch(url, json={"end": at(10).isoformat()}, headers=mine)).status_code == 422
+    assert (await client.patch(url, json={"title": ""}, headers=mine)).status_code == 422
+    assert (await client.patch(url, json={"title": "x"}, headers=other)).status_code == 403
+    assert (await client.delete(url, headers=other)).status_code == 403
+    assert (await client.patch(url, json={"title": "x"})).status_code == 401
+    # Ben cannot reach it through his own calendar either.
+    foreign = f"/api/pa/calendar/{ben['id']}/events/{event['id']}"
+    assert (await client.patch(foreign, json={"title": "x"}, headers=other)).status_code == 404
+    assert (await client.delete(foreign, headers=other)).status_code == 404
+
+    # An event a scheduled meeting wrote follows the meeting: neither edited nor deleted here.
+    done = await finished(await start_meeting(client, users))
+    booked = next(e for e in await calendar(client, alice) if e["meeting_id"] == done["id"])
+    locked = f"/api/pa/calendar/{alice['id']}/events/{booked['id']}"
+    assert (await client.patch(locked, json={"title": "x"}, headers=mine)).status_code == 409
+    assert (await client.delete(locked, headers=mine)).status_code == 409
+    assert booked in await calendar(client, alice)
+
+    assert (await client.delete(url, headers=mine)).json() == {"ok": True}
+    assert (await client.delete(url, headers=mine)).status_code == 404
+    assert [e["id"] for e in await calendar(client, alice)] == [booked["id"]]
+
+
 async def test_bad_requests(client):
     users = await trio(client)
     base = {"title": "x", "duration_minutes": 30, "participant_ids": [users[0]["id"]],

@@ -16,6 +16,10 @@ from app.core.models import User
 from .models import CalendarEvent, event_dict, utc
 
 
+class MeetingEvent(Exception):
+    """The event was written for a scheduled meeting. It follows the meeting and is not changed by hand."""
+
+
 class CalendarProvider(Protocol):
     async def list_events(self, user_id: str, start: datetime, end: datetime) -> list[dict]:
         """Events overlapping [start, end), oldest first. Dicts shaped like `models.event_dict`."""
@@ -24,6 +28,15 @@ class CalendarProvider(Protocol):
     async def create_event(self, user_id: str, title: str, start: datetime, end: datetime,
                            attendees: list[str] | None = None, notes: str = "", source: str = "user",
                            meeting_id: str | None = None) -> dict: ...
+
+    async def update_event(self, user_id: str, event_id: str, changes: dict) -> dict | None:
+        """Change `title`, `start`, `end`, `notes` or `attendees` of the user's own event. None if it is
+        not theirs; `MeetingEvent` for a meeting's event; `ValueError` if it would end before it starts."""
+        ...
+
+    async def delete_event(self, user_id: str, event_id: str) -> bool:
+        """False if the user has no such event; `MeetingEvent` for a meeting's event."""
+        ...
 
 
 class LocalCalendarProvider:
@@ -55,6 +68,39 @@ class LocalCalendarProvider:
             session.add(event)
             await session.commit()
             return event_dict(event)
+
+    @staticmethod
+    async def _own(session, user_id: str, event_id: str) -> CalendarEvent | None:
+        event = await session.get(CalendarEvent, event_id)
+        if not event or event.user_id != user_id:
+            return None
+        if event.meeting_id or event.source == "meeting":
+            raise MeetingEvent
+        return event
+
+    async def update_event(self, user_id: str, event_id: str, changes: dict) -> dict | None:
+        async with SessionLocal() as session:
+            event = await self._own(session, user_id, event_id)
+            if not event:
+                return None
+            for key in ("title", "notes", "attendees"):
+                if key in changes:
+                    setattr(event, key, changes[key])
+            start, end = utc(changes.get("start", event.start)), utc(changes.get("end", event.end))
+            if end <= start:
+                raise ValueError("end must be after start")
+            event.start, event.end = start, end
+            await session.commit()
+            return event_dict(event)
+
+    async def delete_event(self, user_id: str, event_id: str) -> bool:
+        async with SessionLocal() as session:
+            event = await self._own(session, user_id, event_id)
+            if not event:
+                return False
+            await session.delete(event)
+            await session.commit()
+            return True
 
 
 _local = LocalCalendarProvider()

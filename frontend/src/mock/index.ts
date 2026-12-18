@@ -380,6 +380,17 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
     const [from, to] = [Date.parse(params.get("start") ?? "") || 0, Date.parse(params.get("end") ?? "") || Infinity];
     return out(d.calendar.filter((e) => e.user_id === me && Date.parse(e.end) > from && Date.parse(e.start) < to));
   }
+  if ((r = m(/^\/api\/pa\/calendar\/([^/]+)\/events\/([^/]+)$/)) && (method === "PATCH" || method === "DELETE")) {
+    if (r[1] !== me) throw new ApiError(403, "A calendar is visible to its owner only", path);
+    const e = d.calendar.find((x) => x.id === r![2] && x.user_id === me) ?? notFound(path);
+    if (e.meeting_id) throw new ApiError(409, "This event belongs to a scheduled meeting and cannot be changed here", path);
+    if (method === "DELETE") {
+      d.calendar = d.calendar.filter((x) => x !== e);
+      return out({ ok: true });
+    }
+    for (const k of ["title", "start", "end", "notes"] as const) if (typeof b[k] === "string") e[k] = b[k] as string;
+    return out(e);
+  }
   if ((r = m(/^\/api\/pa\/calendar\/([^/]+)\/events$/)) && method === "POST") {
     if (r[1] !== me) throw new ApiError(403, "A calendar is visible to its owner only", path);
     const e: CalendarEvent = {
