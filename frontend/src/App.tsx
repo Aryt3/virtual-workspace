@@ -8,6 +8,7 @@ import { BoardPage } from "@/features/board";
 import { CalendarPage } from "@/features/calendar";
 import { KitPage } from "@/features/dev";
 import { HomePage } from "@/features/home";
+import { TaskPage } from "@/features/task";
 import { TeamPage } from "@/features/team";
 import { setTimeZone } from "@/lib/time";
 import { ProjectProvider, SessionProvider, useSession } from "@/session";
@@ -59,6 +60,7 @@ function Gate() {
           <Route index element={<HomePage />} />
           <Route path="calendar" element={<CalendarPage />} />
           <Route path="board" element={<BoardPage />} />
+          <Route path="tasks/:taskId" element={<TaskPage />} />
           <Route path="agents" element={<AgentsPage />} />
           <Route path="team" element={<TeamPage />} />
           <Route path="dev/kit" element={<KitPage />} />

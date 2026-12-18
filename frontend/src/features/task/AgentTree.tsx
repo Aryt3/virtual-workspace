@@ -12,8 +12,8 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import { useEffect, useMemo, useState } from "react";
-import type { AgentNode, ID } from "../api/types";
-import { SourceBadge, Status, StatusIcon } from "./ui";
+import type { AgentNode, ID } from "@/api/types";
+import { SourceBadge, Status, StatusIcon } from "@/legacy/ui";
 
 const NODE_W = 236;
 
@@ -164,7 +164,6 @@ function TreeInner({ nodes, selectedId, onSelect }: { nodes: AgentNode[]; select
           onPaneClick={() => onSelect?.(null)}
           nodesDraggable={false}
           nodesConnectable={false}
-          proOptions={{ hideAttribution: true }}
           minZoom={0.2}
           maxZoom={1.5}
         >

@@ -1,35 +1,55 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, ApiError, isMissing } from "../api/client";
-import { keys, useApplyTask, useTask, useUserMap } from "../api/hooks";
-import type { AgentNode, ID, Run, RunLogEntry, Task, User } from "../api/types";
-import { AgentTree } from "../components/AgentTree";
-import { Avatar, clock, Empty, QueryState, scrollToEnd, SourceBadge, Status } from "../components/ui";
-import { applyNode } from "../live/applyNode";
-import { useLive } from "../live/useLive";
-import { mockEnabled } from "../mock";
+import { api, ApiError, isMissing } from "@/api/client";
+import { keys, useApplyTask, useTask, useUserMap } from "@/api/hooks";
+import type { AgentNode, ID, Run, RunLogEntry, Task, User } from "@/api/types";
+import { AgentTree } from "./AgentTree";
+import { Avatar, clock, Empty, QueryState, scrollToEnd, SourceBadge, Status } from "@/legacy/ui";
+import { applyNode } from "@/live/applyNode";
+import { useLive } from "@/live/useLive";
+import { PageActions, useBreadcrumb } from "@/components/app";
+import { Button } from "@/components/ui/button";
+import { LegacyPage } from "@/legacy/LegacyPage";
+import { mockEnabled } from "@/mock";
 
 const ACTIVE = (r: Run | null | undefined) => !!r && !["done", "failed", "stopped"].includes(r.status);
 
 export function TaskPage() {
   const { taskId = "" } = useParams();
   const task = useTask(taskId);
-  if (task.isLoading) return <div className="loading">Loading task…</div>;
-  if (task.isError && task.error instanceof ApiError && task.error.message === "Task not found")
-    return <Empty title="Task not found">It may have been deleted. <Link to="/">Back to the board</Link></Empty>;
-  if (task.isError || !task.data)
-    return <QueryState error={task.error ?? new Error("Task not found")} module="board" what="tasks" />;
-  return <TaskExecution task={task.data} />;
+  useBreadcrumb([{ label: "Board", to: "/board" }, { label: task.data?.title ?? "Task" }]);
+  // Ported from the old UI as is; phase two rebuilds this screen on the design system.
+  return (
+    <LegacyPage>
+      {task.isLoading ? (
+        <QueryState error={null} loading what="tasks" />
+      ) : task.isError && task.error instanceof ApiError && task.error.status === 404 ? (
+        <Empty title="Task not found">
+          It may have been deleted. <Link to="/board">Back to the board</Link>
+        </Empty>
+      ) : task.isError || !task.data ? (
+        <QueryState error={task.error ?? new Error("Task not found")} what="tasks" />
+      ) : (
+        <TaskExecution task={task.data} />
+      )}
+    </LegacyPage>
+  );
 }
 
 /** Live state for one task: its run, log and agent tree. Shared by the signed-in and the read-only view. */
-export function useTaskLive(taskId: ID, initial?: { run: Run | null; nodes: AgentNode[] }) {
+export function useTaskLive(
+  taskId: ID,
+  initial?: { run: Run | null; nodes: AgentNode[] },
+  /** The share link reads everything through /api/shared/{token}: it passes its own loaders here. */
+  shared?: { view: () => Promise<{ run: Run | null; nodes: AgentNode[] }>; log: () => Promise<RunLogEntry[]> },
+) {
   const qc = useQueryClient();
   const applyTask = useApplyTask();
   const run = useQuery({
     queryKey: keys.taskRun(taskId),
     queryFn: async () => {
+      if (shared) return (await shared.view()).run;
       try {
         return await api.taskRun(taskId);
       } catch (e) {
@@ -41,14 +61,14 @@ export function useTaskLive(taskId: ID, initial?: { run: Run | null; nodes: Agen
   });
   const tree = useQuery({
     queryKey: keys.tree(taskId),
-    queryFn: () => api.tree(taskId),
+    queryFn: async () => (shared ? { nodes: (await shared.view()).nodes } : api.tree(taskId)),
     initialData: initial ? { nodes: initial.nodes } : undefined,
     retry: false,
   });
   const runId = run.data?.id;
   const log = useQuery({
     queryKey: keys.log(runId ?? ""),
-    queryFn: () => api.runLog(runId!),
+    queryFn: () => (shared ? shared.log() : api.runLog(runId!)),
     enabled: !!runId,
     retry: false,
   });
@@ -97,13 +117,18 @@ function TaskExecution({ task }: { task: Task }) {
 
   return (
     <div className="task-page">
+      <PageActions>
+        <Button variant="outline" onClick={() => share.mutate()} disabled={share.isPending}>
+          Share
+        </Button>
+        {!ACTIVE(r) && (
+          <Button onClick={() => deploy.mutate()} disabled={deploy.isPending}>
+            {deploy.isPending ? "Deploying…" : r ? "Deploy again" : "Deploy agents"}
+          </Button>
+        )}
+      </PageActions>
       <TaskHeader task={task} users={users}>
         <div className="page-actions">
-          {!ACTIVE(r) && (
-            <button className="btn btn-primary" onClick={() => deploy.mutate()} disabled={deploy.isPending}>
-              {deploy.isPending ? "Deploying…" : r ? "Deploy again" : "Deploy agents"}
-            </button>
-          )}
           {r && ACTIVE(r) && (
             <>
               {r.status === "paused" ? (
@@ -126,9 +151,6 @@ function TaskExecution({ task }: { task: Task }) {
               Shut down preview
             </button>
           )}
-          <button className="btn" onClick={() => share.mutate()} disabled={share.isPending}>
-            Share
-          </button>
         </div>
       </TaskHeader>
       {(deploy.isError || action.isError || share.isError) && (
@@ -149,16 +171,11 @@ function TaskExecution({ task }: { task: Task }) {
   );
 }
 
-export function TaskHeader({ task, users, children, readOnly }: { task: Task; users: Map<ID, User>; children?: React.ReactNode; readOnly?: boolean }) {
+export function TaskHeader({ task, users, children }: { task: Task; users: Map<ID, Pick<User, "id" | "name">>; children?: React.ReactNode; readOnly?: boolean }) {
   const assignee = task.assignee_id ? users.get(task.assignee_id) : null;
   return (
     <div className="page-head task-head">
       <div className="task-head-text">
-        {!readOnly && (
-          <Link to="/" className="crumb">
-            Board
-          </Link>
-        )}
         <h1>{task.title}</h1>
         <div className="task-meta">
           <span className={`col-pill col-${task.status}`}>{task.status.replace("_", " ")}</span>
@@ -206,7 +223,7 @@ export function ExecutionBody(props: {
         ) : nodes.length > 0 ? (
           <AgentTree nodes={nodes} selectedId={selected} onSelect={setSelected} />
         ) : props.treeError && isMissing(props.treeError) ? (
-          <QueryState error={props.treeError} module="execution" what="agent trees" />
+          <QueryState error={props.treeError} what="agent trees" />
         ) : (
           <Empty title="No agents yet">
             {readOnly ? "Agents will appear here as soon as the run starts." : "Deploy agents and the lead agent will appear here with every sub-agent it starts, from any product."}
@@ -242,7 +259,7 @@ function RunPanel({ run, readOnly, missing }: { run: Run | null; readOnly?: bool
         </>
       ) : (
         <p className="muted">
-          {missing ? "The execution module isn't running on this backend." : readOnly ? "Not started." : "Not deployed yet."}
+          {missing ? "Agents cannot be deployed right now." : readOnly ? "Not started." : "Not deployed yet."}
         </p>
       )}
     </div>
