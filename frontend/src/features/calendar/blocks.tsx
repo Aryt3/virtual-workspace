@@ -19,12 +19,15 @@ import type { Hold } from "./data";
 
 const BLOCK = "flex h-full w-full min-w-0 overflow-hidden text-left text-xs outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
-/** How much room a block has, from its length: one line up to half an hour, a squeezed line at a quarter. */
+/**
+ * How much room a block has, from its length. Two lines need 40px with their padding and an hour is about 51px
+ * tall, so anything under 50 minutes gets one centred line; that keeps even padding above and below the text.
+ */
 const ROUND = { tiny: "rounded-sm", line: "rounded-md", full: "rounded-md" };
 
 function density(start: string, end: string): "tiny" | "line" | "full" {
   const minutes = (Date.parse(end) - Date.parse(start)) / 60_000;
-  return minutes <= 20 ? "tiny" : minutes <= 40 ? "line" : "full";
+  return minutes <= 20 ? "tiny" : minutes < 50 ? "line" : "full";
 }
 
 function Lines({ title, time, size, timeClass, children }: { title: string; time: string; size: "tiny" | "line" | "full"; timeClass: string; children?: ReactNode }) {
@@ -36,7 +39,7 @@ function Lines({ title, time, size, timeClass, children }: { title: string; time
       </span>
     );
   return (
-    <span className="flex min-w-0 flex-1 flex-col px-1.5 py-0.5 leading-4 [&>*]:shrink-0">
+    <span className="flex min-w-0 flex-1 flex-col px-1.5 py-1 leading-4 [&>*]:shrink-0">
       <span className="truncate font-medium">{title}</span>
       <span className={cn("truncate font-mono", timeClass)}>{time}</span>
       {children}
@@ -120,7 +123,7 @@ export function MeetingBlock({ meeting }: { meeting: Meeting }) {
       <PopoverTrigger asChild>
         <button type="button" data-block="meeting" className={cn(BLOCK, ROUND[size], "bg-brand text-brand-foreground hover:bg-brand-hover data-[state=open]:bg-brand-hover")}>
           {size === "full" ? (
-            <span className="flex min-w-0 flex-1 flex-col px-1.5 py-0.5 leading-4 [&>*]:shrink-0">
+            <span className="flex min-w-0 flex-1 flex-col px-1.5 py-1 leading-4 [&>*]:shrink-0">
               <span className="truncate font-medium">{meeting.title}</span>
               <span className="flex min-w-0 items-center gap-1.5">
                 <span className="truncate font-mono text-brand-foreground/80">{span(start, end)}</span>
@@ -156,7 +159,7 @@ export function HoldBlock({ hold }: { hold: Hold }) {
           className={cn(BLOCK, ROUND[size], "border border-dashed border-status-attention bg-hatch-attention text-status-attention-text hover:border-solid data-[state=open]:border-solid")}
         >
           {size === "full" ? (
-            <span className="flex min-w-0 flex-1 flex-col px-1.5 py-0.5 leading-4 [&>*]:shrink-0">
+            <span className="flex min-w-0 flex-1 flex-col px-1.5 py-1 leading-4 [&>*]:shrink-0">
               <span className="truncate font-medium">{meeting.title}</span>
               <span className="truncate">Hold · awaiting confirmation</span>
               <span className="truncate font-mono">{span(start, end)}</span>
