@@ -1,0 +1,265 @@
+"""HTTP surface of the execution module. See docs/CONTRACT.md, "Module: execution"."""
+
+import secrets
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.agent_tree import upsert_node
+from app.core.db import get_session
+from app.core.models import NODE_STATUSES, AgentNode, Project, Task, User, to_dict
+from app.core.users import current_user
+
+from .models import ACTIVE_STATUSES, ExecutionRun, ExecutionRunLog, ExecutionShare
+from .runner import RunError, log_dict, manager
+
+router = APIRouter(prefix="/api", tags=["execution"])
+
+Db = Annotated[AsyncSession, Depends(get_session)]
+CurrentUser = Annotated[User, Depends(current_user)]
+
+
+def with_depth(nodes: list[AgentNode], max_depth: int | None = None) -> list[dict]:
+    """Node dicts with `depth` (0 for a root), parents before children, optionally cut at `max_depth`."""
+    by_id = {node.id: node for node in nodes}
+    depths: dict[str, int] = {}
+
+    def depth_of(node_id: str, seen: tuple[str, ...] = ()) -> int:
+        if node_id not in depths:
+            parent_id = by_id[node_id].parent_id
+            # A root, a parent outside this task, or a cycle all count as depth 0.
+            is_root = not parent_id or parent_id not in by_id or parent_id in seen or parent_id == node_id
+            depths[node_id] = 0 if is_root else depth_of(parent_id, (*seen, node_id)) + 1
+        return depths[node_id]
+
+    out = []
+    for node in nodes:
+        depth = depth_of(node.id)
+        if max_depth is None or depth <= max_depth:
+            out.append({**to_dict(node), "depth": depth})
+    return sorted(out, key=lambda n: (n["depth"], n["created_at"]))
+
+
+async def _task_nodes(session: AsyncSession, task_id: str) -> list[AgentNode]:
+    query = select(AgentNode).where(AgentNode.task_id == task_id).order_by(AgentNode.created_at)
+    return list((await session.scalars(query)).all())
+
+
+async def _latest_run(session: AsyncSession, task_id: str) -> ExecutionRun | None:
+    query = (
+        select(ExecutionRun).where(ExecutionRun.task_id == task_id).order_by(ExecutionRun.created_at.desc())
+    )
+    return await session.scalar(query.limit(1))
+
+
+async def _run_or_404(session: AsyncSession, run_id: str) -> ExecutionRun:
+    run = await session.get(ExecutionRun, run_id)
+    if not run:
+        raise HTTPException(404, "Run not found")
+    return run
+
+
+async def _task_or_404(session: AsyncSession, task_id: str) -> Task:
+    task = await session.get(Task, task_id)
+    if not task:
+        raise HTTPException(404, "Task not found")
+    return task
+
+
+# ---- runs --------------------------------------------------------------------------------------------
+
+
+@router.post("/tasks/{task_id}/deploy")
+async def deploy(task_id: str, user: CurrentUser, session: Db) -> dict:
+    task = await _task_or_404(session, task_id)
+    project = await session.get(Project, task.project_id)
+    await session.close()  # the run writes through its own sessions; do not hold this one open meanwhile
+    try:
+        return await manager.deploy(task, project, user.id)
+    except RunError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/runs")
+async def list_runs(session: Db, user_id: str | None = None, active: bool = False) -> list[dict]:
+    query = select(ExecutionRun).order_by(ExecutionRun.created_at.desc())
+    if user_id:
+        query = query.where(ExecutionRun.user_id == user_id)
+    if active:
+        query = query.where(ExecutionRun.status.in_(ACTIVE_STATUSES))
+    return [to_dict(run) for run in (await session.scalars(query)).all()]
+
+
+@router.get("/runs/{run_id}")
+async def get_run(run_id: str, session: Db) -> dict:
+    return to_dict(await _run_or_404(session, run_id))
+
+
+@router.get("/tasks/{task_id}/run")
+async def get_task_run(task_id: str, session: Db) -> dict:
+    run = await _latest_run(session, task_id)
+    if not run:
+        raise HTTPException(404, "This task has no run")
+    return to_dict(run)
+
+
+class MessageIn(BaseModel):
+    text: str = Field(min_length=1)
+
+
+async def _control(action, run_id: str, session: AsyncSession, *args) -> dict:
+    await _run_or_404(session, run_id)
+    await session.close()
+    try:
+        return await action(run_id, *args)
+    except RunError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/runs/{run_id}/pause")
+async def pause_run(run_id: str, _: CurrentUser, session: Db) -> dict:
+    return await _control(manager.pause, run_id, session)
+
+
+@router.post("/runs/{run_id}/resume")
+async def resume_run(run_id: str, _: CurrentUser, session: Db) -> dict:
+    return await _control(manager.resume, run_id, session)
+
+
+@router.post("/runs/{run_id}/stop")
+async def stop_run(run_id: str, _: CurrentUser, session: Db) -> dict:
+    return await _control(manager.stop, run_id, session)
+
+
+@router.post("/runs/{run_id}/message")
+async def message_run(
+    run_id: str,
+    body: MessageIn,
+    _: CurrentUser,
+    session: Db,
+) -> dict:
+    return await _control(manager.message, run_id, session, body.text)
+
+
+@router.get("/runs/{run_id}/log")
+async def run_log(run_id: str, session: Db, after: int = 0) -> list[dict]:
+    await _run_or_404(session, run_id)
+    query = (
+        select(ExecutionRunLog)
+        .where(ExecutionRunLog.run_id == run_id, ExecutionRunLog.seq > after)
+        .order_by(ExecutionRunLog.seq)
+    )
+    return [log_dict(entry) for entry in (await session.scalars(query)).all()]
+
+
+# ---- tree --------------------------------------------------------------------------------------------
+
+
+@router.get("/tasks/{task_id}/tree")
+async def task_tree(task_id: str, session: Db, depth: Annotated[int | None, Query(ge=0)] = None) -> dict:
+    await _task_or_404(session, task_id)
+    return {"nodes": with_depth(await _task_nodes(session, task_id), depth)}
+
+
+class IngestIn(BaseModel):
+    source: str = Field(min_length=1)
+    external_id: str = Field(min_length=1)
+    parent_external_id: str | None = None
+    task_id: str | None = None
+    project_id: str | None = None
+    name: str = Field(min_length=1)
+    role: str | None = None
+    goal: str | None = None
+    summary: str | None = None
+    status: str
+
+
+@router.post("/agent-nodes/ingest")
+async def ingest_node(body: IngestIn, session: Db, x_user_id: Annotated[str | None, Header()] = None) -> dict:
+    """An outside system (Dots, Grok, ...) reports an agent it spawned. Repeat the call to update the node."""
+    if body.status not in NODE_STATUSES:
+        raise HTTPException(422, f"status must be one of {', '.join(NODE_STATUSES)}")
+    if body.source == "docker":
+        raise HTTPException(422, "source 'docker' is reserved for agents this backend runs")
+    fields = body.model_dump(exclude_unset=True, exclude={"parent_external_id"})
+
+    existing = await session.scalar(
+        select(AgentNode).where(AgentNode.source == body.source, AgentNode.external_id == body.external_id)
+    )
+    parent = None
+    if body.parent_external_id:
+        parent = await session.scalar(
+            select(AgentNode).where(
+                AgentNode.source == body.source, AgentNode.external_id == body.parent_external_id
+            )
+        )
+        if parent:
+            fields["parent_id"] = parent.id
+        # Remember the link either way, so a parent reported after its child can still adopt it.
+        fields["meta"] = {
+            **(existing.meta if existing else {}),
+            "parent_external_id": body.parent_external_id,
+        }
+
+    if body.task_id:
+        task = await _task_or_404(session, body.task_id)
+        fields.setdefault("project_id", task.project_id)
+    elif parent and not (existing and existing.task_id):
+        fields["task_id"] = parent.task_id
+        fields.setdefault("project_id", parent.project_id)
+    if fields.get("project_id") and not await session.get(Project, fields["project_id"]):
+        raise HTTPException(404, "Project not found")
+    if x_user_id and await session.get(User, x_user_id):
+        fields["owner_user_id"] = x_user_id
+
+    node = await upsert_node(**fields)
+
+    orphans = await session.scalars(
+        select(AgentNode).where(
+            AgentNode.source == body.source, AgentNode.parent_id.is_(None), AgentNode.id != node["id"]
+        )
+    )
+    for orphan in orphans:
+        if (orphan.meta or {}).get("parent_external_id") == body.external_id:
+            adopted = {"parent_id": node["id"]}
+            if not orphan.task_id and node["task_id"]:
+                adopted |= {"task_id": node["task_id"], "project_id": node["project_id"]}
+            await upsert_node(orphan.id, **adopted)
+    return node
+
+
+# ---- share links -------------------------------------------------------------------------------------
+
+
+@router.post("/tasks/{task_id}/share")
+async def share_task(task_id: str, user: CurrentUser, session: Db) -> dict:
+    await _task_or_404(session, task_id)
+    share = await session.scalar(select(ExecutionShare).where(ExecutionShare.task_id == task_id))
+    if not share:
+        share = ExecutionShare(token=secrets.token_urlsafe(24), task_id=task_id, created_by=user.id)
+        session.add(share)
+        await session.commit()
+    return {"token": share.token}
+
+
+@router.get("/shared/{token}")
+async def shared_view(token: str, session: Db) -> dict:
+    """Read-only view for someone outside the team. No auth: the token is the access."""
+    share = await session.get(ExecutionShare, token)
+    if not share:
+        raise HTTPException(404, "Share link not found")
+    task = await session.get(Task, share.task_id)
+    if not task:
+        raise HTTPException(404, "Share link not found")
+    run = await _latest_run(session, share.task_id)
+    run_data = None
+    if run:
+        run_data = {k: v for k, v in to_dict(run).items() if k not in ("container_id", "preview_port")}
+    return {
+        "task": to_dict(task),
+        "run": run_data,
+        "nodes": with_depth(await _task_nodes(session, share.task_id)),
+    }
