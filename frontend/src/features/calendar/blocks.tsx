@@ -165,7 +165,6 @@ export function HoldBlock({ hold }: { hold: Hold }) {
             <span className={cn("flex min-w-0 flex-1 items-center gap-1.5 px-1.5", size === "tiny" ? "leading-none" : "leading-4")}>
               <span className="shrink-0 font-medium">Hold</span>
               <span className="truncate">{meeting.title}</span>
-              <span className="ml-auto shrink-0 font-mono">{formatTime(start)}</span>
             </span>
           )}
         </button>

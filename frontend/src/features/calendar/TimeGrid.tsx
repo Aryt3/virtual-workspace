@@ -25,6 +25,8 @@ export interface GridBlock {
   end: number;
   /** Fills its box (`h-full w-full`). */
   content: ReactNode;
+  /** Already over: drawn fainter, the way a paper diary's past pages fade. */
+  past?: boolean;
 }
 
 export interface GridColumn {
@@ -298,7 +300,7 @@ function Column({ column, ppm, box, onPointerDown, children }: { column: GridCol
         return (
           <div
             key={b.key}
-            className="absolute z-10 pr-px pb-px"
+            className={cn("absolute z-10 pr-px pb-px", b.past && "opacity-60")}
             style={{ top: pos.top, height: pos.height, left: `calc(${l.lane / l.lanes} * (100% - 8px))`, width: `calc(${l.span / l.lanes} * (100% - 8px))` }}
           >
             {b.content}

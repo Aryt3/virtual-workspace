@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import type { Meeting } from "@/api/types";
 import { PageActions } from "@/components/app";
 import { Button } from "@/components/ui/button";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -14,7 +16,7 @@ import { MyWeek } from "./MyWeek";
 import { RequestMeetingDialog, type MeetingDraft } from "./RequestMeetingDialog";
 import { TeamDay } from "./TeamDay";
 import { useNow } from "./TimeGrid";
-import { addDays, isDay, longDayLabel, rangeLabel, today, weekNumber, weekStart, zoned, type Day } from "./zone";
+import { addDays, dayToPickerDate, isDay, longDayLabel, pickerDateToDay, rangeLabel, today, weekNumber, weekStart, zoned, type Day } from "./zone";
 
 type View = "mine" | "team";
 type Span = "day" | "week";
@@ -94,6 +96,7 @@ export function CalendarPage() {
     });
   };
 
+  const [jump, setJump] = useState(false);
   const label = span === "week" ? rangeLabel(first, addDays(first, 6)) : longDayLabel(first);
 
   return (
@@ -124,7 +127,25 @@ export function CalendarPage() {
               </Button>
             </Hint>
           </div>
-          <h1 className="type-page tabular-nums">{label}</h1>
+          <Popover open={jump} onOpenChange={setJump}>
+            <PopoverTrigger asChild>
+              <button type="button" className="-mx-1.5 rounded-md px-1.5 outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-accent" aria-label={`${label}. Go to a date`}>
+                <h1 className="type-page tabular-nums">{label}</h1>
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-auto p-0">
+              <Calendar
+                mode="single"
+                weekStartsOn={1}
+                defaultMonth={dayToPickerDate(date)}
+                selected={dayToPickerDate(date)}
+                onSelect={(d) => {
+                  if (d) update({ date: pickerDateToDay(d) });
+                  setJump(false);
+                }}
+              />
+            </PopoverContent>
+          </Popover>
           {span === "week" && <span className="font-mono text-xs text-muted-foreground">W{weekNumber(first)}</span>}
 
           <div className="ml-auto flex items-center gap-2">

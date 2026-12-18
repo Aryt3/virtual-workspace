@@ -69,6 +69,7 @@ export function TeamDay({ me, day, now, meetings, requesting, onRequest }: Props
   const minutes = (spans: Span[]) =>
     spans.map(([a, b]): [number, number] => [a <= from ? 0 : zoned(a, tz).minutes, b >= to ? 1440 : zoned(b, tz).minutes]).filter(([a, b]) => b > a);
 
+  const minute = Math.floor(now / 60_000) * 60_000;
   const columns = useMemo<GridColumn[]>(
     () =>
       people.map((person) => {
@@ -77,11 +78,11 @@ export function TeamDay({ me, day, now, meetings, requesting, onRequest }: Props
         if (isMe) {
           for (const e of mine.events) {
             const at = clipToDay(e.start, e.end, day, tz);
-            if (at) blocks.push({ key: `e:${e.id}`, ...at, content: <EventBlock event={e} /> });
+            if (at) blocks.push({ key: `e:${e.id}`, ...at, past: Date.parse(e.end) <= minute, content: <EventBlock event={e} /> });
           }
           for (const m of mine.scheduled) {
             const at = clipToDay(m.slot_start!, m.slot_end!, day, tz);
-            if (at) blocks.push({ key: `m:${m.id}`, ...at, content: <MeetingBlock meeting={m} /> });
+            if (at) blocks.push({ key: `m:${m.id}`, ...at, past: Date.parse(m.slot_end!) <= minute, content: <MeetingBlock meeting={m} /> });
           }
           for (const h of mine.holds) {
             const at = clipToDay(h.start, h.end, day, tz);
@@ -90,7 +91,7 @@ export function TeamDay({ me, day, now, meetings, requesting, onRequest }: Props
         } else {
           for (const [a, b] of busy.get(person.id) ?? []) {
             const at = clipToDay(a, b, day, tz);
-            if (at) blocks.push({ key: `b:${a}`, ...at, content: <BusyBlock person={person} label={at.end - at.start > 20} /> });
+            if (at) blocks.push({ key: `b:${a}`, ...at, past: b <= minute, content: <BusyBlock person={person} label={at.end - at.start > 20} /> });
           }
         }
         return {
@@ -102,7 +103,7 @@ export function TeamDay({ me, day, now, meetings, requesting, onRequest }: Props
         };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [people, mine, busy, day, tz, from, to, current.day, me.id],
+    [people, mine, busy, day, tz, from, to, current.day, me.id, minute],
   );
 
   // Everyone at work and nobody busy, from now on, in quarter hours.

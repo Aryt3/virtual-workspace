@@ -29,17 +29,18 @@ export function MyWeek({ me, first, days, now, meetings }: Props) {
   const inbox = useInbox(me.id);
   const mine = useMemo(() => splitMine(events.data ?? [], meetings, inbox.data ?? []), [events.data, meetings, inbox.data]);
 
+  const minute = Math.floor(now / 60_000) * 60_000;
   const columns = useMemo<GridColumn[]>(() => {
     const work: [number, number] = [parseHHMM(me.work_start), parseHHMM(me.work_end)];
     return dayList.map((day) => {
       const blocks: GridBlock[] = [];
       for (const e of mine.events) {
         const at = clipToDay(e.start, e.end, day, tz);
-        if (at) blocks.push({ key: `e:${e.id}`, ...at, content: <EventBlock event={e} /> });
+        if (at) blocks.push({ key: `e:${e.id}`, ...at, past: Date.parse(e.end) <= minute, content: <EventBlock event={e} /> });
       }
       for (const m of mine.scheduled) {
         const at = clipToDay(m.slot_start!, m.slot_end!, day, tz);
-        if (at) blocks.push({ key: `m:${m.id}`, ...at, content: <MeetingBlock meeting={m} /> });
+        if (at) blocks.push({ key: `m:${m.id}`, ...at, past: Date.parse(m.slot_end!) <= minute, content: <MeetingBlock meeting={m} /> });
       }
       for (const h of mine.holds) {
         const at = clipToDay(h.start, h.end, day, tz);
@@ -59,7 +60,7 @@ export function MyWeek({ me, first, days, now, meetings }: Props) {
         ),
       };
     });
-  }, [dayList, mine, me.work_start, me.work_end, tz, current.day]);
+  }, [dayList, mine, me.work_start, me.work_end, tz, current.day, minute]);
 
   // A meeting still looking for a slot lies across the days it is searching.
   const allDay = useMemo<AllDayItem[]>(() => {
