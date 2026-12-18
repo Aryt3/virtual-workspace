@@ -10,7 +10,9 @@ class Base(DeclarativeBase):
     pass
 
 
-engine = create_async_engine(settings.database_url)
+# SQLite: wait for a lock instead of failing at once; background runs and meetings write concurrently.
+_connect_args = {"timeout": 30} if settings.database_url.startswith("sqlite") else {}
+engine = create_async_engine(settings.database_url, connect_args=_connect_args)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 
