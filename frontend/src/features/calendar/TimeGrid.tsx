@@ -301,7 +301,7 @@ function Column({ column, ppm, box, onPointerDown, children }: { column: GridCol
           <div
             key={b.key}
             className={cn("absolute z-10 pr-px pb-px", b.past && "opacity-60")}
-            style={{ top: pos.top, height: pos.height, left: `calc(${l.lane / l.lanes} * (100% - 8px))`, width: `calc(${l.span / l.lanes} * (100% - 8px))` }}
+            style={{ top: pos.top, height: pos.height, left: `calc(${l.lane / l.lanes} * (100% - 2px))`, width: `calc(${l.span / l.lanes} * (100% - 2px))` }}
           >
             {b.content}
           </div>

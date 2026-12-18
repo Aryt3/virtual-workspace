@@ -36,7 +36,7 @@ function Lines({ title, time, size, timeClass, children }: { title: string; time
       </span>
     );
   return (
-    <span className="flex min-w-0 flex-1 flex-col px-1.5 py-1 leading-4">
+    <span className="flex min-w-0 flex-1 flex-col px-1.5 py-0.5 leading-4 [&>*]:shrink-0">
       <span className="truncate font-medium">{title}</span>
       <span className={cn("truncate font-mono", timeClass)}>{time}</span>
       {children}
@@ -120,7 +120,7 @@ export function MeetingBlock({ meeting }: { meeting: Meeting }) {
       <PopoverTrigger asChild>
         <button type="button" data-block="meeting" className={cn(BLOCK, ROUND[size], "bg-brand text-brand-foreground hover:bg-brand-hover data-[state=open]:bg-brand-hover")}>
           {size === "full" ? (
-            <span className="flex min-w-0 flex-1 flex-col px-1.5 py-1 leading-4">
+            <span className="flex min-w-0 flex-1 flex-col px-1.5 py-0.5 leading-4 [&>*]:shrink-0">
               <span className="truncate font-medium">{meeting.title}</span>
               <span className="flex min-w-0 items-center gap-1.5">
                 <span className="truncate font-mono text-brand-foreground/80">{span(start, end)}</span>
@@ -156,7 +156,7 @@ export function HoldBlock({ hold }: { hold: Hold }) {
           className={cn(BLOCK, ROUND[size], "border border-dashed border-status-attention bg-hatch-attention text-status-attention-text hover:border-solid data-[state=open]:border-solid")}
         >
           {size === "full" ? (
-            <span className="flex min-w-0 flex-1 flex-col px-1.5 py-1 leading-4">
+            <span className="flex min-w-0 flex-1 flex-col px-1.5 py-0.5 leading-4 [&>*]:shrink-0">
               <span className="truncate font-medium">{meeting.title}</span>
               <span className="truncate">Hold · awaiting confirmation</span>
               <span className="truncate font-mono">{span(start, end)}</span>
