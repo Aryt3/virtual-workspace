@@ -1,19 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link2Off } from "lucide-react";
+import { Eye, Link2Off } from "lucide-react";
 import { useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { keys } from "@/api/hooks";
 import type { SharedView } from "@/api/types";
 import { EmptyState } from "@/components/app";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ExecutionBody, TaskHeader, useTaskLive } from "@/features/task";
-import { LegacyPage } from "@/legacy/LegacyPage";
+import { ExecutionView, TaskHeader, useTaskLive } from "@/features/task";
 import { LiveProvider, useLiveStatus } from "@/live/useLive";
 import { cn } from "@/lib/utils";
 
 /**
- * Read-only, no login: what a client sees from a shared link. It talks to /api/shared/{token} and nothing else
- * (the view, its own event stream, the run log), because every other endpoint needs a signed-in user.
+ * Read-only, no login: what a client sees from a shared link. The same split view as the team's, without
+ * the sidebar and without controls. It talks to /api/shared/{token} and nothing else (the view, its own
+ * event stream, the run log), because every other endpoint needs a signed-in user.
  */
 export function SharedTaskPage() {
   const { token = "" } = useParams();
@@ -21,21 +21,23 @@ export function SharedTaskPage() {
   return (
     <LiveProvider url={api.sharedEventsUrl(token)}>
       <div className="flex h-svh flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-3 border-b px-4">
-          <span className="text-sm font-medium">Virtual Workspace</span>
-          <span className="text-13 text-muted-foreground">Read-only view shared by the team</span>
+        <header className="flex h-12 shrink-0 items-center gap-3 border-b bg-subtle px-6">
+          <span className="type-title">Virtual Workspace</span>
+          <span className="type-meta inline-flex h-5 items-center gap-1 rounded-md border bg-background px-1.5 text-foreground-secondary">
+            <Eye className="size-3" strokeWidth={2} aria-hidden />
+            View only
+          </span>
           <LivePill />
         </header>
-        <main className="min-h-0 flex-1 overflow-auto">
+        <main className="flex min-h-0 flex-1 flex-col">
           {shared.data ? (
-            // Ported from the old UI as is; phase two rebuilds this screen on the design system.
-            <LegacyPage>
-              <SharedBody token={token} view={shared.data} />
-            </LegacyPage>
+            <SharedBody token={token} view={shared.data} />
           ) : shared.isLoading ? (
-            <div className="flex flex-col gap-3 p-6" aria-busy>
-              <Skeleton className="h-7 w-80" />
-              <Skeleton className="h-96 w-full" />
+            <div className="flex flex-1 flex-col" aria-busy>
+              <div className="flex h-14 items-center border-b px-6">
+                <Skeleton className="h-6 w-80" />
+              </div>
+              <div className="flex-1 bg-subtle" />
             </div>
           ) : (
             <EmptyState icon={Link2Off} title="This link does not work any more" description="Ask the team for a new one." />
@@ -61,25 +63,18 @@ function SharedBody({ token, view }: { token: string; view: SharedView }) {
       initialData: view.task,
     }).data ?? view.task;
   return (
-    <div className="task-page">
-      <TaskHeader task={task} users={people} readOnly />
-      <ExecutionBody
-        task={task}
-        run={run.data ?? null}
-        nodes={tree.data?.nodes ?? []}
-        treeError={null}
-        treeLoading={false}
-        log={log.data ?? []}
-        readOnly
-      />
-    </div>
+    <>
+      {/* An outsider is never the one being asked: "" makes the chip read "Waiting for an answer". */}
+      <TaskHeader task={task} run={run.data ?? null} people={people} askedName="" />
+      <ExecutionView task={task} run={run.data ?? null} nodes={tree.data?.nodes ?? []} log={log.data ?? []} people={people} readOnly />
+    </>
   );
 }
 
 function LivePill() {
   const live = useLiveStatus();
   return (
-    <span className="ml-auto inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+    <span className="type-meta ml-auto inline-flex items-center gap-1.5 text-muted-foreground">
       <span className={cn("size-2 rounded-full", live === "live" ? "bg-status-done" : "bg-status-pending")} aria-hidden />
       {live === "live" ? "Live" : live === "connecting" ? "Connecting" : "Offline"}
     </span>
