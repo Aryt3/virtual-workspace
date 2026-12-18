@@ -21,7 +21,7 @@ from app.core.events import publish
 from app.core.models import AgentNode, Decision, Project, Task, now, to_dict
 
 from .model import AnthropicModel, ModelClient, ToolCall
-from .models import ACTIVE_STATUSES, ExecutionRun, ExecutionRunLog, run_dict
+from .models import ACTIVE_STATUSES, SEED_PREFIX, ExecutionRun, ExecutionRunLog, run_dict
 from .prompts import lead_system, sub_system, tools_for
 from .sandbox import WORKDIR, DockerSandbox, Sandbox, preview_url, truncate
 
@@ -412,23 +412,44 @@ class RunManager:
         """Cancel every agent loop and remove the container. On a finished run this only removes the container."""
         run = await self._get_run(run_id)
         rs = self.runs.pop(run_id, None)
+        active = run["status"] in ACTIVE_STATUSES
         if rs:
             rs.finished = True
             await self._cancel_tasks(rs)
             await self._close_nodes(rs, "stopped")
             await self._expire_decisions(run_id, run["user_id"])
             await self._log(rs, None, "system", "Stopped; the container was removed")
-        # A container whose id never reached us (stopped mid-start) is still found by its name.
-        await self.sandbox.remove((rs and rs.container_id) or run["container_id"] or container_name(run_id))
+        elif active:
+            # No loop behind it (a demo run, or one a restart left behind): close what the rows still show.
+            await self._close_run_nodes(run_id, run["task_id"])
+            await self._expire_decisions(run_id, run["user_id"])
+        if not run_id.startswith(SEED_PREFIX):  # a demo run never had a container
+            # A container whose id never reached us (stopped mid-start) is still found by its name.
+            await self.sandbox.remove((rs and rs.container_id) or run["container_id"] or container_name(run_id))
         fields: dict = {"preview_url": None, "container_id": None}
-        if run["status"] in ACTIVE_STATUSES:
+        if active:
             fields |= {"status": "stopped", "finished_at": now()}
             await self._close_outside_nodes(run["task_id"])
         data = await self._update_run(rs, run_id, **fields)
-        if run["status"] in ACTIVE_STATUSES:
+        if active:
             # Nobody is working on it any more, so it goes back to the column it was deployed from.
             await self._set_task_status(run["task_id"], "todo", only_from="in_progress")
         return data
+
+    async def _close_run_nodes(self, run_id: str, task_id: str) -> None:
+        """Stop the agents of a run that has no loop in this process, from the rows alone."""
+        async with db.SessionLocal() as session:
+            nodes = await session.scalars(
+                select(AgentNode).where(AgentNode.task_id == task_id, AgentNode.status.in_(LIVE_NODE_STATUSES))
+            )
+            closing = [n for n in nodes if (n.meta or {}).get("run_id") == run_id]
+            # A stopped agent asks nothing any more: its question leaves the node with it.
+            updates = [
+                (n.id, {k: v for k, v in (n.meta or {}).items() if k not in ("decision_id", "asked_user_id")})
+                for n in closing
+            ]
+        for node_id, meta in updates:
+            await self._upsert(node_id, status="stopped", meta=meta)
 
     @_serialized
     async def _get_run(self, run_id: str) -> dict:
@@ -457,19 +478,14 @@ class RunManager:
             runs = (
                 await session.scalars(select(ExecutionRun).where(ExecutionRun.status.in_(ACTIVE_STATUSES)))
             ).all()
-            orphans = [(r.id, r.task_id, r.user_id, r.container_id) for r in runs if r.id not in self.runs]
+            # Demo runs (see seed.py) were never running here, so there is nothing to close.
+            orphans = [
+                (r.id, r.task_id, r.user_id, r.container_id)
+                for r in runs
+                if r.id not in self.runs and not r.id.startswith(SEED_PREFIX)
+            ]
         for run_id, task_id, user_id, container_id in orphans:
-            async with db.SessionLocal() as session:
-                nodes = await session.scalars(
-                    select(AgentNode).where(
-                        AgentNode.task_id == task_id,
-                        AgentNode.source == "docker",
-                        AgentNode.status.in_(LIVE_NODE_STATUSES),
-                    )
-                )
-                node_ids = [n.id for n in nodes if (n.meta or {}).get("run_id") == run_id]
-            for node_id in node_ids:
-                await self._upsert(node_id, status="stopped")
+            await self._close_run_nodes(run_id, task_id)
             await self._close_outside_nodes(task_id)
             await self._expire_decisions(run_id, user_id)
             with contextlib.suppress(Exception):

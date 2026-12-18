@@ -47,7 +47,7 @@ export interface InspectorProps {
 
 /** Can the lead still take a message? An active run, or a finished one whose container is still up. */
 export function canMessage(run: Run | null): run is Run {
-  if (!run) return false;
+  if (!run || run.demo) return false;
   if (["starting", "running", "waiting", "paused"].includes(run.status)) return true;
   return run.status === "done" && hasContainer(run);
 }
@@ -63,6 +63,9 @@ export function Inspector(props: InspectorProps) {
     <aside className="flex h-full min-h-0 flex-col bg-background" aria-label="Inspector">
       <div className="flex min-h-0 flex-1 flex-col">{selected ? <AgentDetail {...props} agent={selected} /> : <Overview {...props} />}</div>
       {!readOnly && canMessage(run) && <MessageLead run={run} />}
+      {!readOnly && run?.demo && ["running", "waiting"].includes(run.status) && (
+        <p className="type-small shrink-0 border-t px-4 py-3 text-muted-foreground">Sample run from the demo data: nothing is running behind it. Stop it and deploy to start real agents.</p>
+      )}
     </aside>
   );
 }

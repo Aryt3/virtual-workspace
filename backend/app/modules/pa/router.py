@@ -271,10 +271,15 @@ async def project_memory(project_id: str) -> list[dict]:
 
 class SeedIn(BaseModel):
     demo_users: bool = False
+    project_id: str | None = None
 
 
 @router.post("/api/pa/seed")
 async def seed_demo(body: SeedIn | None = None) -> dict:
-    """Fill empty calendars with fake events; with `demo_users`, also create Alice, Ben and Chloe."""
+    """Fill empty calendars with fake events; with `demo_users`, also create Alice, Ben and Chloe.
+
+    One project (`project_id`, or else the oldest one with a team) also gets a few manager notes and one
+    scheduled meeting with its transcript, once."""
     user_ids = await seed.seed_demo_users() if body and body.demo_users else []
-    return {"demo_user_ids": user_ids, "calendars_seeded": await seed.seed_calendars()}
+    calendars = await seed.seed_calendars()
+    return {"demo_user_ids": user_ids, "calendars_seeded": calendars, **await seed.seed_project_state(body.project_id if body else None)}

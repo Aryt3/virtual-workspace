@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+from datetime import datetime
 from types import MappingProxyType
 
 import pytest
@@ -712,3 +713,82 @@ def test_depth_survives_cycles_and_missing_parents():
     nodes = [node("a", "b"), node("b", "a"), node("c", "gone"), node("d", "c")]
     depths = {n["id"]: n["depth"] for n in with_depth(nodes)}
     assert depths["c"] == 0 and depths["d"] == 1 and sorted([depths["a"], depths["b"]]) == [0, 1]
+
+
+async def test_demo_seed_is_idempotent_and_survives_a_restart(client, env):
+    """The demo seed writes runs, agents, a question, an offer, notes and a meeting once, however often it runs."""
+
+    async def seed_all():
+        board = (await client.post("/api/dev/seed")).json()
+        pa = (await client.post("/api/pa/seed", json={})).json()
+        runs = (await client.post("/api/dev/seed/runs")).json()
+        return board, pa, runs
+
+    async def state(project_id, ada):
+        runs = (await client.get("/api/runs", params={"project_id": project_id})).json()
+        trees = {r["id"]: (await client.get(f"/api/tasks/{r['task_id']}/tree")).json()["nodes"] for r in runs}
+        logs = {r["id"]: (await client.get(f"/api/runs/{r['id']}/log")).json() for r in runs}
+        decisions = (await client.get("/api/decisions", params={"user_id": ada})).json()
+        memory = (await client.get(f"/api/projects/{project_id}/memory")).json()
+        meetings = (await client.get("/api/pa/meetings", params={"project_id": project_id})).json()
+        return runs, trees, logs, decisions, memory, meetings
+
+    board, pa, seeded = await seed_all()
+    project_id, ada = board["project"]["id"], board["users"][0]["id"]
+    assert len(seeded["runs"]) == 2 and pa["meeting_id"]
+    first = await state(project_id, ada)
+    runs, trees, logs, decisions, memory, meetings = first
+
+    by_status = {r["status"]: r for r in runs}
+    assert set(by_status) == {"done", "waiting"}
+    for run in runs:
+        assert run["demo"] is True and run["preview_live"] is False and run["container_id"] is None
+        sources = {n["source"] for n in trees[run["id"]]}
+        assert "docker" in sources and len(trees[run["id"]]) == run["agent_count"] >= 4
+        assert len(logs[run["id"]]) >= 3
+    waiting = by_status["waiting"]
+    assert {n["source"] for n in trees[waiting["id"]]} >= {"docker", "dots", "grok"}
+    assert waiting["user_id"] == ada and waiting["agent_counts"]["waiting"] == 1
+    kinds = sorted(d["kind"] for d in decisions if d["status"] == "pending")
+    assert kinds == ["agent_blocked", "task_offer"]
+    asked = next(n for n in trees[waiting["id"]] if n["status"] == "waiting")
+    blocked = next(d for d in decisions if d["kind"] == "agent_blocked")
+    assert asked["meta"]["decision_id"] == blocked["id"] and asked["meta"]["asked_user_id"] == ada
+    assert blocked["context"]["run_id"] == waiting["id"]
+    assert 2 <= len([m for m in memory if m["kind"] != "meeting"]) <= 3
+    assert [m["status"] for m in meetings] == ["scheduled"]
+    assert meetings[0]["log"][-1]["kind"] == "summary" and meetings[0]["slot_start"]
+    assert datetime.fromisoformat(meetings[0]["slot_start"]).weekday() < 5
+
+    await seed_all()
+    assert await state(project_id, ada) == first
+
+    # A restart must leave the waiting demo run alone: there was never a loop to lose.
+    await manager.recover()
+    assert (await client.get(f"/api/runs/{waiting['id']}")).json()["status"] == "waiting"
+    # It has nothing to pause or message, and says so instead of failing.
+    assert (await client.post(f"/api/runs/{waiting['id']}/pause", headers=env.headers)).status_code == 409
+    sent = await client.post(f"/api/runs/{waiting['id']}/message", json={"text": "hi"}, headers=env.headers)
+    assert sent.status_code == 409
+
+    # Answering the question moves the agent on; the seed does not ask again.
+    answered = await client.post(f"/api/decisions/{blocked['id']}/answer", json={"answer": "Add the index"})
+    assert answered.status_code == 200
+
+    async def moved_on():
+        return (await client.get(f"/api/runs/{waiting['id']}")).json()["status"] == "running"
+
+    await env.until(moved_on)
+    node = next(n for n in (await client.get(f"/api/tasks/{waiting['task_id']}/tree")).json()["nodes"]
+                if n["id"] == asked["id"])
+    assert node["status"] == "running" and "decision_id" not in node["meta"]
+    await seed_all()
+    pending = (await client.get("/api/decisions", params={"user_id": ada, "status": "pending"})).json()
+    assert [d["kind"] for d in pending] == ["task_offer"]
+
+    # Stop ends it like any run, without a container to remove.
+    removed = len(env.sandbox.removed)
+    stopped = (await client.post(f"/api/runs/{waiting['id']}/stop", headers=env.headers)).json()
+    assert stopped["status"] == "stopped" and len(env.sandbox.removed) == removed
+    nodes = (await client.get(f"/api/tasks/{waiting['task_id']}/tree")).json()["nodes"]
+    assert not [n for n in nodes if n["status"] in ("running", "waiting", "pending")]

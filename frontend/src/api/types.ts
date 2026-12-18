@@ -157,6 +157,8 @@ export interface Run {
   /** How many agents the run has, and how many per status. A paused agent is counted under `paused`. */
   agent_count?: number;
   agent_counts?: Record<string, number>;
+  /** Written by the demo seed: agents and a log, but nothing running behind them. It cannot be paused or messaged. */
+  demo?: boolean;
 }
 
 export interface RunLogEntry {

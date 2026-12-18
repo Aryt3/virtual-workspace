@@ -13,6 +13,8 @@ from app.core.models import AgentNode, new_id, now, to_dict
 
 RUN_STATUSES = ("starting", "running", "waiting", "paused", "done", "failed", "stopped")
 ACTIVE_STATUSES = ("starting", "running", "waiting", "paused")
+# Ids of the demo seed's runs start with this. Such a run has rows but no container and no agent loop.
+SEED_PREFIX = "seed-"
 
 
 class ExecutionRun(Base):
@@ -94,6 +96,7 @@ async def run_dicts(session: AsyncSession, runs: Sequence[ExecutionRun]) -> list
         {
             **to_dict(run),
             "preview_live": bool(run.container_id),
+            "demo": run.id.startswith(SEED_PREFIX),
             "agent_count": sum(counts[run.id].values()),
             "agent_counts": dict(counts[run.id]),
         }

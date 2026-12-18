@@ -52,7 +52,7 @@ Kanban and delegation. Publishes every change on `project:{id}` and `global` so 
 - `POST /api/tasks/{id}/offer {user_id?, channels?}` → `{task, decision}` — without `user_id`, pick the best expertise match. Sets `offered_to_id`, creates a `task_offer` decision with options `["accept","delegate"]` and context `{task_id}`.
   - answer `accept` → `assignee_id` = user, status `todo`, `offered_to_id` cleared
   - answer `delegate` or `delegate:<user_id>` → re-offer to that user, or the next best match
-- `POST /api/dev/seed` — idempotent demo users, project and tasks (the frontend then calls `POST /api/pa/seed` for calendars)
+- `POST /api/dev/seed` — idempotent demo users, project and tasks, and one task offered to the first demo user (the frontend then calls `POST /api/pa/seed` and `POST /api/dev/seed/runs`)
 - Events: `project.created`, `task.created`, `task.updated`, `task.deleted` (data = task/project dict), on `project:{id}`, `task:{id}`, `global` and `user:{id}` of the assignee and offeree
 
 ## Module: pa
@@ -68,7 +68,7 @@ Personal assistants and meeting scheduling. The manager agent has no calendar to
   - `from` / `to` are display labels: `"Temporary manager"`, `"All PAs"`, `"Project manager"` or `"<name>'s PA"`; `kind` is `request | availability | proposal | reply | confirm | note | summary`
   - A log entry may carry `data`, the same statement in typed form: `availability` → `{user_id, slots: [{start, end, preferred}]}`; `proposal` and `confirm` → `{slot: {start, end}}`; `reply` → `{user_id, accepted, decided_by: "pa"|"human"|"timeout"}`; a PA's `note` → `{user_id}`. Built from the typed PA replies only.
 - `POST /api/pa/chat {message, project_id?}` → `{reply, meeting_ids, tools_used, at}` — talk to your own PA; it can start a meeting request
-- `POST /api/pa/seed {demo_users?}` — seeded calendars for every user without one
+- `POST /api/pa/seed {demo_users?, project_id?}` — seeded calendars for every user without one; once, for `project_id` (or else the oldest project where two people have tasks), three manager memory notes and one scheduled meeting this week with its transcript, written as rows without asking any PA
 - `GET /api/projects/{id}/memory` — the permanent manager's memory entries `[{id, kind, text, created_at}]`
 - Events: `meeting.updated` (data = meeting dict) on `project:{id}`, `user:{id}` of each participant, `global`
 - Shared channels: a second coordination mode where nothing is brokered. The manager coordinates, but every participating PA (and its human) reads and posts in one room. PAs still decide what to reveal about their owner (free slots, never event details).
@@ -88,6 +88,8 @@ Runs coding agents for a task in local Docker containers and exposes the agent t
 - `POST /api/tasks/{id}/deploy` → run dict `{id, task_id, project_id, user_id, status, preview_url, preview_live, root_node_id, agent_count, agent_counts, error, created_at, updated_at, finished_at, ...}`; status is `starting | running | waiting | paused | done | failed | stopped`. A done run keeps its container (and preview) until `stop`, and `message` picks it up again.
   - `preview_live` is true while the run's container is up: the preview still answers and a done run's lead can still be messaged. Use it instead of `container_id`, which the shared view does not carry.
   - `agent_count` is the number of agents of the run and `agent_counts` the same per status, e.g. `{"running": 2, "done": 1}`; a paused agent is counted under `paused`. A run's agents are the nodes with its id in `meta.run_id` (its container agents and the outside agents that joined it), plus, for a task's newest run, outside agents that joined no run. `run.updated` is published whenever these change, so a list of runs needs no trees.
+  - `demo` is true on a run the demo seed wrote. It has agents and a log but no container and no agent loop: `pause`, `resume` and `message` answer 409, `stop` ends it, answering its question sets the asking agent and the run back to `running`, and a restart leaves it as it is.
+- `POST /api/dev/seed/runs` — dev mode only, idempotent: for the seeded project, one finished run and one run waiting on the first demo user (agents from `docker`, `dots` and `grok`, log lines, the pending `agent_blocked` decision). No Docker, no model call.
 - `GET /api/runs?user_id=&project_id=&active=true`, `GET /api/runs/{id}`, `GET /api/tasks/{id}/run`
 - `POST /api/runs/{id}/pause | resume | stop`, `POST /api/runs/{id}/message {text}` (redirect the agent). Stopping an active run moves its task from `in_progress` back to `todo`; `stop` on a done run only removes the container and leaves the task in `review`.
 - `GET /api/runs/{id}/log?after=` — `[{seq, node_id, kind, text, at}]`; `kind` is `system | user | thinking | message | tool_call | tool_result | error`

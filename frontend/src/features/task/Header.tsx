@@ -112,7 +112,8 @@ export function RunControls({ task, run }: { task: Task; run: Run | null }) {
 
   return (
     <>
-      {active && run.status !== "starting" && (
+      {/* A demo run has no agent loop to hold or wake. */}
+      {active && run.status !== "starting" && !run.demo && (
         <Button variant="outline" disabled={action.isPending} onClick={() => action.mutate(run.status === "paused" ? "resume" : "pause")}>
           {run.status === "paused" ? <Play strokeWidth={1.5} /> : <Pause strokeWidth={1.5} />}
           {run.status === "paused" ? "Resume" : "Pause"}
@@ -121,7 +122,11 @@ export function RunControls({ task, run }: { task: Task; run: Run | null }) {
       {active && (
         <Confirm
           title="Stop this run?"
-          description="Every agent stops where it is and the container is removed, together with the preview and any work that was not pushed."
+          description={
+            run.demo
+              ? "This is a sample run from the demo data. Stopping it frees the task so you can deploy real agents."
+              : "Every agent stops where it is and the container is removed, together with the preview and any work that was not pushed."
+          }
           confirm="Stop run"
           destructive
           onConfirm={() => action.mutate("stop")}

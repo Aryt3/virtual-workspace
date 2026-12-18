@@ -78,16 +78,20 @@ function DemoAccounts({ users, onSignedIn }: { users: { id: string; name: string
   const login = useMutation({ mutationFn: (id: string) => api.devLogin(id), onSuccess: onSignedIn });
   const seed = useMutation({
     mutationFn: async () => {
+      let projectId: string | undefined;
       try {
-        await api.seed(); // users, a project and its tasks
+        projectId = (await api.seed()).project.id; // users, a project, its tasks and one task offer
       } catch (e) {
         if (!isMissing(e)) throw e;
         for (const u of SAMPLE_TEAM) await api.createUser(u);
       }
-      try {
-        await api.seedCalendars(); // a believable calendar for each of them
-      } catch (e) {
-        if (!isMissing(e)) throw e;
+      // A believable calendar for each of them, what the manager knows and a booked meeting; then two runs with agents.
+      for (const step of [() => api.seedCalendars(projectId), api.seedRuns]) {
+        try {
+          await step();
+        } catch (e) {
+          if (!isMissing(e)) throw e;
+        }
       }
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.authConfig }),

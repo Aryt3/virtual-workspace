@@ -125,9 +125,11 @@ export const api = {
   users: () => request<User[]>("GET", "/api/users"),
   createUser: (body: UserIn) => request<User>("POST", "/api/users", body),
   patchUser: (id: ID, body: UserPatch) => request<User>("PATCH", `/api/users/${id}`, body),
-  seed: () => request<unknown>("POST", "/api/dev/seed"),
-  /** Fake calendars for every user who has none yet (pa module), so PAs have something to answer from. */
-  seedCalendars: () => request<unknown>("POST", "/api/pa/seed", {}),
+  seed: () => request<{ project: Project }>("POST", "/api/dev/seed"),
+  /** Fake calendars for every user who has none yet (pa module), plus manager notes and one booked meeting for the project. */
+  seedCalendars: (project_id?: ID) => request<unknown>("POST", "/api/pa/seed", { project_id }),
+  /** A finished and a waiting demo run for the seeded project (execution module). No container, no model call. */
+  seedRuns: () => request<unknown>("POST", "/api/dev/seed/runs"),
   decisions: (user_id: ID, status?: string) => request<Decision[]>("GET", `/api/decisions${q({ user_id, status })}`),
   answerDecision: (id: ID, answer: string) => request<Decision>("POST", `/api/decisions/${id}/answer`, { answer }),
 

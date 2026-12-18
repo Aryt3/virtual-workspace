@@ -15,6 +15,7 @@ from app.core.events import sse_response
 from app.core.models import NODE_STATUSES, AgentNode, Project, Task, User, to_dict
 from app.core.users import current_user
 
+from . import seed
 from .models import ACTIVE_STATUSES, ExecutionRun, ExecutionRunLog, ExecutionShare, run_dict, run_dicts
 from .runner import RunError, log_dict, manager
 
@@ -264,6 +265,15 @@ async def ingest_node(body: IngestIn, session: Db, x_user_id: Annotated[str | No
     if run_id:
         await manager.touch(run_id)
     return node
+
+
+# ---- demo data ---------------------------------------------------------------------------------------
+
+
+@router.post("/dev/seed/runs")
+async def seed_runs() -> dict:
+    """Dev mode only (the `/api/dev/` prefix): a finished and a waiting run for the seeded project."""
+    return await seed.seed_runs()
 
 
 # ---- share links -------------------------------------------------------------------------------------
