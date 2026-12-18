@@ -4,7 +4,7 @@ React + Vite + TypeScript. Talks to `VITE_API_URL` (default `http://localhost:80
 
 ```sh
 pnpm install
-pnpm dev          # http://localhost:5173
+pnpm dev          # http://localhost:5173; VITE_API_URL=http://localhost:8010 pnpm dev --port 5180 for other ports
 pnpm build        # typecheck + production build
 pnpm typecheck
 ```

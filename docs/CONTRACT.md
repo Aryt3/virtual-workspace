@@ -22,7 +22,7 @@ Rules for parallel work:
 
 ## Core (exists)
 
-- Tables in `core/models.py`: `User`, `Project`, `Task`, `AgentNode`, `Decision`. `to_dict(obj)` is the JSON shape the API returns.
+- Tables in `core/models.py`: `User`, `Project`, `Task`, `AgentNode`, `Decision`. `to_dict(obj)` is the JSON shape the API returns. Datetimes are ISO 8601 with a UTC offset.
 - `GET /api/events/stream?topics=project:ID,user:ID` — SSE. Each message: `event: <type>`, `data: {"type","topic","data"}`. Topics: `global`, `project:{id}`, `task:{id}`, `user:{id}`.
 - `GET/POST /api/users`, `PATCH /api/users/{id}` (includes `phone_number`, `work_start`, `work_end`, `pa_kind`).
 - Decisions (a question for a human): `ask_user(user_id, kind, question, options, context, channels)`, `wait_for_answer(id, timeout)`, `answer_decision(id, answer, via)`, `on_answer(kind, handler)`, `register_channel(name, fn)`. HTTP: `GET /api/decisions?user_id=&status=`, `POST /api/decisions/{id}/answer {answer}`. Events `decision.requested`, `decision.answered` on `user:{id}` and `global`.
@@ -33,13 +33,15 @@ Rules for parallel work:
 Kanban and delegation. Publishes every change on `project:{id}` and `global` so boards update live.
 
 - `GET/POST /api/projects`, `GET /api/projects/{id}`
-- `GET/POST /api/projects/{id}/tasks`, `PATCH /api/tasks/{id}` (title, description, status, position, assignee_id, required_expertise), `DELETE /api/tasks/{id}`
+- `GET/POST /api/projects/{id}/tasks`, `GET /api/tasks/{id}`, `PATCH /api/tasks/{id}` (title, description, status, position, assignee_id, required_expertise), `DELETE /api/tasks/{id}`
 - `GET /api/users/{id}/tasks` — tasks assigned or offered to the user
 - `POST /api/projects/{id}/plan {brief}` — project manager agent turns a brief into tasks; returns them
-- `POST /api/tasks/{id}/offer {user_id?, channels?}` — without `user_id`, pick the best expertise match. Sets `offered_to_id`, creates a `task_offer` decision with options `["accept","delegate"]` and context `{task_id}`.
+- `GET /api/tasks/{id}/candidates` → `[{user, overlap, open_tasks, delegated}]`, best match first
+- `POST /api/tasks/{id}/offer {user_id?, channels?}` → `{task, decision}` — without `user_id`, pick the best expertise match. Sets `offered_to_id`, creates a `task_offer` decision with options `["accept","delegate"]` and context `{task_id}`.
   - answer `accept` → `assignee_id` = user, status `todo`, `offered_to_id` cleared
   - answer `delegate` or `delegate:<user_id>` → re-offer to that user, or the next best match
-- Events: `project.created`, `task.created`, `task.updated`, `task.deleted` (data = task/project dict)
+- `POST /api/dev/seed` — idempotent demo users, project and tasks (the frontend then calls `POST /api/pa/seed` for calendars)
+- Events: `project.created`, `task.created`, `task.updated`, `task.deleted` (data = task/project dict), on `project:{id}`, `task:{id}`, `global` and `user:{id}` of the assignee and offeree
 
 ## Module: pa
 
@@ -48,13 +50,15 @@ Personal assistants and meeting scheduling. The manager agent has no calendar to
 - PA adapter interface (`get_availability`, `propose`, `confirm`, `notify`) with a `builtin` implementation and stubs for `dots` / `grok` chosen by `User.pa_kind`.
 - `GET /api/pa/calendar/{user_id}?start=&end=` — owner only (`X-User-Id` must match), `POST /api/pa/calendar/{user_id}/events`
 - `POST /api/pa/meetings {title, duration_minutes, participant_ids, window_start, window_end, project_id?}` — starts a temporary manager; returns the meeting immediately, work continues in the background
-- `GET /api/pa/meetings?project_id=`, `GET /api/pa/meetings/{id}` — `{id, title, status, slot_start, slot_end, participant_ids, log:[{from,to,text,at}]}`; status is `collecting | confirming | scheduled | failed`
-- `POST /api/pa/chat {message}` — talk to your own PA; it can start a meeting request
+- `GET /api/pa/meetings?project_id=`, `GET /api/pa/meetings/{id}` — `{id, title, status, slot_start, slot_end, participant_ids, project_id, organizer_id, mode, channel_id, summary, log:[{from,to,text,at,kind}], ...}`; status is `collecting | confirming | scheduled | failed`
+  - `from` / `to` are display labels: `"Temporary manager"`, `"All PAs"`, `"Project manager"` or `"<name>'s PA"`; `kind` is `request | availability | proposal | reply | confirm | note | summary`
+- `POST /api/pa/chat {message, project_id?}` → `{reply, meeting_ids, tools_used, at}` — talk to your own PA; it can start a meeting request
+- `POST /api/pa/seed {demo_users?}` — seeded calendars for every user without one
 - `GET /api/projects/{id}/memory` — the permanent manager's memory entries `[{id, kind, text, created_at}]`
 - Events: `meeting.updated` (data = meeting dict) on `project:{id}`, `user:{id}` of each participant, `global`
 - Shared channels: a second coordination mode where nothing is brokered. The manager coordinates, but every participating PA (and its human) reads and posts in one room. PAs still decide what to reveal about their owner (free slots, never event details).
   - `POST /api/pa/channels {title, topic, participant_ids, project_id?}`, `GET /api/pa/channels?project_id=&user_id=`
-  - `GET /api/pa/channels/{id}` → `{id, title, topic, status, participant_ids, project_id, messages:[{id, from_kind: "manager"|"pa"|"human", from_user_id, text, at}]}`; status is `open | resolved`
+  - `GET /api/pa/channels/{id}` → `{id, title, topic, status, participant_ids, project_id, meeting_id, summary, created_at, messages:[{id, channel_id, from_kind: "manager"|"pa"|"human", from_user_id, text, at}]}`; status is `open | resolved`. The list and `channel.updated` events carry the same fields without `messages`.
   - `POST /api/pa/channels/{id}/messages {text}` — a human posts as themselves (`X-User-Id`); PAs and the manager then react
   - `POST /api/pa/meetings` accepts `mode: "brokered" | "channel"` (default `brokered`); `channel` runs the scheduling as a conversation in a new channel and sets `channel_id` on the meeting
   - Events: `channel.message` (data = message dict + `channel_id`) and `channel.updated` on `user:{id}` of each participant, `project:{id}`, `global`
@@ -65,14 +69,16 @@ Personal assistants and meeting scheduling. The manager agent has no calendar to
 
 Runs coding agents for a task in local Docker containers and exposes the agent tree.
 
-- `POST /api/tasks/{id}/deploy` → run dict `{id, task_id, user_id, status, preview_url, root_node_id, created_at}`; status is `starting | running | waiting | paused | done | failed | stopped`
+- `POST /api/tasks/{id}/deploy` → run dict `{id, task_id, project_id, user_id, status, preview_url, root_node_id, error, created_at, updated_at, finished_at, ...}`; status is `starting | running | waiting | paused | done | failed | stopped`. A done run keeps its container (and preview) until `stop`, and `message` picks it up again.
 - `GET /api/runs?user_id=&active=true`, `GET /api/runs/{id}`, `GET /api/tasks/{id}/run`
 - `POST /api/runs/{id}/pause | resume | stop`, `POST /api/runs/{id}/message {text}` (redirect the agent)
-- `GET /api/runs/{id}/log?after=` — `[{seq, node_id, kind, text, at}]`
+- `GET /api/runs/{id}/log?after=` — `[{seq, node_id, kind, text, at}]`; `kind` is `system | user | thinking | message | tool_call | tool_result | error`
 - `GET /api/tasks/{id}/tree?depth=N` → `{nodes: [AgentNode dict + "depth"]}`, all sources
 - `POST /api/agent-nodes/ingest {source, external_id, parent_external_id?, task_id?, project_id?, name, role?, goal?, summary?, status}` — lets Dots, Grok or any outside agent report its own spawned agents into the tree
 - `POST /api/tasks/{id}/share` → `{token}`; `GET /api/shared/{token}` → `{task, run, nodes}` without auth
-- Events: `run.updated` on `task:{id}`, `user:{id}`, `global`; `run.log` on `task:{id}`; `agent_node.upserted` via core
+- Events: `run.updated` on `task:{id}`, `user:{id}`, `global`; `run.log` (log entry + `run_id`) on `task:{id}`; `agent_node.upserted` via core; `task.updated` when a run moves its task
+- Nodes have no paused status: while a run is paused its agents are `waiting` with `meta.activity == "Paused"`. Docker nodes carry `meta.run_id`.
+- Auth: deploy, pause/resume/stop/message and share need `X-User-Id`; reads (runs, log, tree, `/shared/{token}`) and the event stream do not
 - When an agent needs input: `ask_user(..., kind="agent_blocked", context={run_id, node_id})` and feed the answer back
 
 ## Module: phone
@@ -81,7 +87,7 @@ AgentPhone connector. Account has one UK number and about $24 credit, so every o
 
 - Registers decision channels `sms` and `call`. Both respect the user's working hours; outside them the decision stays in-app only.
 - `POST /api/phone/webhook` — AgentPhone events, HMAC verified; an inbound SMS or call answer resolves the user's pending decision
-- `GET /api/phone/status` → `{number, agent_id, spent_today_usd, daily_cap_usd, enabled}`
+- `GET /api/phone/status` → `{number, number_id, agent_id, spent_today_usd, daily_cap_usd, remaining_today_usd, enabled, webhook_signed, prices_usd: {sms_segment, call_minute}}`
 - `POST /api/phone/test {user_id, mode: "sms"|"call"}`
 - Settings come from `core.config.settings.agentphone_*`
 
