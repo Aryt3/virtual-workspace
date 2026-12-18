@@ -98,6 +98,14 @@ async def create_task(project_id: str, body: TaskIn, session: Session) -> dict:
     return await service.create_task(session, project_id, **body.model_dump())
 
 
+@router.get("/tasks/{task_id}")
+async def get_task(task_id: str, session: Session) -> dict:
+    task = await session.get(Task, task_id)
+    if not task:
+        raise HTTPException(404, "Task not found")
+    return to_dict(task)
+
+
 @router.patch("/tasks/{task_id}")
 async def patch_task(task_id: str, body: TaskPatch, session: Session) -> dict:
     task = await session.get(Task, task_id)

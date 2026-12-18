@@ -108,6 +108,7 @@ export const api = {
     projectId: ID,
     body: { title: string; description?: string; status?: TaskStatus; required_expertise?: string[] },
   ) => request<Task>("POST", `/api/projects/${projectId}/tasks`, body),
+  task: (id: ID) => request<Task>("GET", `/api/tasks/${id}`),
   patchTask: (id: ID, body: TaskPatch) => request<Task>("PATCH", `/api/tasks/${id}`, body),
   deleteTask: (id: ID) => request<unknown>("DELETE", `/api/tasks/${id}`),
   userTasks: (userId: ID) => request<Task[]>("GET", `/api/users/${userId}/tasks`),

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, isMissing } from "../api/client";
+import { api, ApiError, isMissing } from "../api/client";
 import { keys, useApplyTask, useTask, useUserMap } from "../api/hooks";
 import type { AgentNode, ID, Run, RunLogEntry, Task, User } from "../api/types";
 import { AgentTree } from "../components/AgentTree";
@@ -16,6 +16,8 @@ export function TaskPage() {
   const { taskId = "" } = useParams();
   const task = useTask(taskId);
   if (task.isLoading) return <div className="loading">Loading task…</div>;
+  if (task.isError && task.error instanceof ApiError && task.error.message === "Task not found")
+    return <Empty title="Task not found">It may have been deleted. <Link to="/">Back to the board</Link></Empty>;
   if (task.isError || !task.data)
     return <QueryState error={task.error ?? new Error("Task not found")} module="board" what="tasks" />;
   return <TaskExecution task={task.data} />;

@@ -295,3 +295,13 @@ async def test_accept_aliases(client, answer):
         return (await client.get(f"/api/users/{ada['id']}/tasks")).json()[0]["assignee_id"] == ada["id"]
 
     await until(done)
+
+
+async def test_get_single_task(client):
+    project = (await client.post("/api/projects", json={"name": "One"})).json()
+    task = (await client.post(f"/api/projects/{project['id']}/tasks", json={"title": "Read me"})).json()
+    res = await client.get(f"/api/tasks/{task['id']}")
+    assert res.status_code == 200
+    assert res.json()["title"] == "Read me"
+    assert res.json()["created_at"].endswith("+00:00")  # stored naive in SQLite, served as UTC
+    assert (await client.get("/api/tasks/nope")).status_code == 404

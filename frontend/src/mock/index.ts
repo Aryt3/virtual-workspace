@@ -235,6 +235,7 @@ export async function mockRequest<T>(method: string, fullPath: string, body?: un
       emit("task.deleted", t);
       return out({ ok: true });
     }
+    if (method === "GET") return out(t);
     Object.assign(t, b, { updated_at: now() });
     emit("task.updated", t);
     return out(t);

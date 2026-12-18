@@ -45,26 +45,21 @@ export function useProjects() {
   return useQuery({ queryKey: keys.projects, queryFn: api.projects });
 }
 
-/** There is no GET /api/tasks/{id} in the contract: find the task in any cached board, else scan projects. */
+/** One task: from a cached board when there is one (instant), else GET /api/tasks/{id}. */
 export function useTask(taskId: ID | undefined) {
   const qc = useQueryClient();
   return useQuery({
     queryKey: keys.task(taskId ?? ""),
     enabled: !!taskId,
-    queryFn: async (): Promise<Task> => {
+    queryFn: () => api.task(taskId!),
+    initialData: () => {
       for (const [, list] of qc.getQueriesData<Task[]>({ queryKey: ["tasks"] })) {
         const hit = list?.find((t) => t.id === taskId);
         if (hit) return hit;
       }
-      const projects = await api.projects();
-      for (const p of projects) {
-        const list = await api.tasks(p.id);
-        qc.setQueryData(keys.tasks(p.id), list);
-        const hit = list.find((t) => t.id === taskId);
-        if (hit) return hit;
-      }
-      throw new Error("Task not found");
+      return undefined;
     },
+    retry: (count, err) => !isMissing(err) && count < 2,
   });
 }
 
