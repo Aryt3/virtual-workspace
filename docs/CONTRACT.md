@@ -52,6 +52,7 @@ Personal assistants and meeting scheduling. The manager agent has no calendar to
 - `POST /api/pa/meetings {title, duration_minutes, participant_ids, window_start, window_end, project_id?}` — starts a temporary manager; returns the meeting immediately, work continues in the background
 - `GET /api/pa/meetings?project_id=`, `GET /api/pa/meetings/{id}` — `{id, title, status, slot_start, slot_end, participant_ids, project_id, organizer_id, mode, channel_id, summary, log:[{from,to,text,at,kind}], ...}`; status is `collecting | confirming | scheduled | failed`
   - `from` / `to` are display labels: `"Temporary manager"`, `"All PAs"`, `"Project manager"` or `"<name>'s PA"`; `kind` is `request | availability | proposal | reply | confirm | note | summary`
+  - A log entry may carry `data`, the same statement in typed form: `availability` → `{user_id, slots: [{start, end, preferred}]}`; `proposal` and `confirm` → `{slot: {start, end}}`; `reply` → `{user_id, accepted, decided_by: "pa"|"human"|"timeout"}`; a PA's `note` → `{user_id}`. Built from the typed PA replies only.
 - `POST /api/pa/chat {message, project_id?}` → `{reply, meeting_ids, tools_used, at}` — talk to your own PA; it can start a meeting request
 - `POST /api/pa/seed {demo_users?}` — seeded calendars for every user without one
 - `GET /api/projects/{id}/memory` — the permanent manager's memory entries `[{id, kind, text, created_at}]`

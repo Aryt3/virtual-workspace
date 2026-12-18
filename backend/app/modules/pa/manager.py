@@ -65,9 +65,9 @@ async def _run(req: MeetingRequest, pas: Sequence[PAHandle], io: ManagerIO) -> N
     names = {pa.user_id: pa.name for pa in pas}
     transcript: list[str] = []
 
-    async def say(sender: str, to: str, text: str, kind: str) -> None:
+    async def say(sender: str, to: str, text: str, kind: str, data: dict | None = None) -> None:
         transcript.append(f"{sender} -> {to}: {text}")
-        await io.log(sender, to, text, kind)
+        await io.log(sender, to, text, kind, data)
 
     # 1. Ask every PA for free time.
     window = f"{fmt_moment(req.window_start, tz)} and {fmt_moment(req.window_end, tz)} ({tz})"
@@ -82,7 +82,8 @@ async def _run(req: MeetingRequest, pas: Sequence[PAHandle], io: ManagerIO) -> N
 
     async def availability(pa: PAHandle):
         reply = await pa.get_availability(ask)
-        await say(pa.label, ME, availability_text(pa.name, reply.slots, tz), "availability")
+        await say(pa.label, ME, availability_text(pa.name, reply.slots, tz), "availability",
+                  {"user_id": pa.user_id, "slots": [slot.model_dump(mode="json") for slot in reply.slots]})
         return reply
 
     replies = await _gather(pas, availability)
@@ -107,20 +108,23 @@ async def _run(req: MeetingRequest, pas: Sequence[PAHandle], io: ManagerIO) -> N
         shortlist = remaining[:OPTIONS_WITH_REMARKS if remarks else OPTIONS]
         choice, message = await _choose(req, shortlist, names, declined, remarks)
         when = fmt_slot(choice.start, choice.end, tz)
-        await say(ME, EVERYONE, f"Proposal {round_no}: {when}. {message}", "proposal")
+        span = {"start": choice.start.isoformat(), "end": choice.end.isoformat()}
+        await say(ME, EVERYONE, f"Proposal {round_no}: {when}. {message}", "proposal", {"slot": span})
         proposal = Proposal(meeting_id=req.meeting_id, title=req.title, start=choice.start, end=choice.end,
                             organizer=req.organizer, participants=tuple(names.values()))
 
         async def propose(pa: PAHandle, proposal: Proposal = proposal):
             reply = await pa.propose(proposal)
-            await say(pa.label, ME, proposal_reply_text(pa.name, reply), "reply")
+            await say(pa.label, ME, proposal_reply_text(pa.name, reply), "reply",
+                      {"user_id": pa.user_id, "accepted": reply.status == "accepted", "decided_by": reply.decided_by})
             return reply
 
         await io.node("waiting", f"Proposed {when}; waiting for {len(pas)} PAs")
         answers = await _gather(pas, propose)
         if all(reply is not None and reply.status == "accepted" for reply in answers.values()):
             await _gather(pas, lambda pa, proposal=proposal: pa.confirm(proposal))
-            await say(ME, EVERYONE, f"Confirmed: \"{req.title}\" on {when}. It is in every calendar.", "confirm")
+            await say(ME, EVERYONE, f"Confirmed: \"{req.title}\" on {when}. It is in every calendar.", "confirm",
+                      {"slot": span})
             return await _finish(req, pas, io, choice, "", transcript)
 
         refused = [names[uid] for uid, reply in answers.items() if reply is None or reply.status != "accepted"]

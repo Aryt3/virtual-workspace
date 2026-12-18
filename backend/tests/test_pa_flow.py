@@ -1,5 +1,6 @@
 # ruff: noqa: F811  (the `client` fixture is imported from test_pa_support, then named as a parameter)
 import asyncio
+from datetime import datetime
 from types import SimpleNamespace
 
 from sqlalchemy import select
@@ -40,6 +41,21 @@ async def test_three_users_schedule_end_to_end(client):
     assert (done["slot_start"], done["slot_end"]) == (at(14, 30).isoformat(), at(15, 15).isoformat())
     assert {e["kind"] for e in done["log"]} >= {"request", "availability", "proposal", "reply", "confirm", "summary"}
     assert all(set(e) >= {"from", "to", "text", "at"} for e in done["log"])
+
+    # Each statement also travels in typed form, so the UI can draw free ranges without parsing sentences.
+    data = {kind: [e["data"] for e in done["log"] if e["kind"] == kind and "data" in e] for kind in
+            ("availability", "proposal", "reply", "confirm")}
+    assert sorted(d["user_id"] for d in data["availability"]) == sorted(u["id"] for u in users)
+    for entry in data["availability"]:
+        assert entry["slots"] and all(set(slot) == {"start", "end", "preferred"} for slot in entry["slots"])
+    alice = next(d for d in data["availability"] if d["user_id"] == users[0]["id"])
+    assert all(not (datetime.fromisoformat(slot["start"]) < at(14, 30) and datetime.fromisoformat(slot["end"]) > at(14))
+               for slot in alice["slots"])  # her busy half hour is simply absent
+    booked_slot = {"start": at(14, 30).isoformat(), "end": at(15, 15).isoformat()}
+    assert data["proposal"] == [{"slot": booked_slot}] and data["confirm"] == [{"slot": booked_slot}]
+    assert sorted((d["user_id"], d["accepted"], d["decided_by"]) for d in data["reply"]) == sorted(
+        (u["id"], True, "pa") for u in users)
+    assert all(set(e.get("data", {})) <= {"user_id", "slots", "slot", "accepted", "decided_by"} for e in done["log"])
     assert (await client.get(f"/api/pa/meetings/{meeting['id']}")).json() == done
     assert [m["id"] for m in (await client.get("/api/pa/meetings", params={"project_id": project_id})).json()] == [
         meeting["id"]

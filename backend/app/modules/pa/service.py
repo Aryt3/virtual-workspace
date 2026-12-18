@@ -93,8 +93,10 @@ class MeetingIO:
         events.publish(_topics(data), "meeting.updated", data)
         return data
 
-    async def log(self, sender: str, to: str, text: str, kind: str = "message") -> None:
+    async def log(self, sender: str, to: str, text: str, kind: str = "message", data: dict | None = None) -> None:
         entry = {"from": sender, "to": to, "text": text, "at": now().isoformat(), "kind": kind}
+        if data:
+            entry["data"] = data
         await self._update(log_entry=entry)
 
     async def status(self, status: str, slot_start: datetime | None = None, slot_end: datetime | None = None,
@@ -129,8 +131,8 @@ class ChannelIO(MeetingIO):
         self._go = asyncio.Event()
         self._until, self._seconds = "", 0.0
 
-    async def log(self, sender: str, to: str, text: str, kind: str = "message") -> None:
-        await super().log(sender, to, text, kind)
+    async def log(self, sender: str, to: str, text: str, kind: str = "message", data: dict | None = None) -> None:
+        await super().log(sender, to, text, kind, data)
         if sender == manager.ME:
             await channels.post(self.channel_id, "manager", None, text)
 
@@ -229,7 +231,7 @@ class PAAgent:
     async def _note(self, text: str) -> None:
         """Something about this PA that belongs in the meeting log (e.g. its outside assistant was away)."""
         if self.io:
-            await self.io.log(self.label, manager.ME, text, "note")
+            await self.io.log(self.label, manager.ME, text, "note", {"user_id": self.user_id})
 
     async def get_availability(self, request: AvailabilityRequest) -> AvailabilityReply:
         await self._report("running", f"Checking {self.name}'s calendar")

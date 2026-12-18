@@ -98,7 +98,10 @@ class ManagerIO(Protocol):
     """Where the temporary manager records its work. The only thing it can read back is what humans
     said out loud in a shared channel (`remarks`); there is no path from here to a calendar."""
 
-    async def log(self, sender: str, to: str, text: str, kind: str = "message") -> None: ...
+    async def log(self, sender: str, to: str, text: str, kind: str = "message",
+                  data: dict | None = None) -> None:
+        """`data` is the same statement in typed form for the UI (free slots, the proposed slot, yes/no),
+        built from the reply types above and never from free text."""
     async def status(self, status: str, slot_start: datetime | None = None, slot_end: datetime | None = None,
                      summary: str | None = None) -> None: ...
     async def node(self, status: str, summary: str) -> None: ...
