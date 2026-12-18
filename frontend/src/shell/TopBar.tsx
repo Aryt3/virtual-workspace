@@ -1,3 +1,4 @@
+import { shortcut } from "@/lib/platform";
 import { Bot } from "lucide-react";
 import { Fragment } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -45,7 +46,7 @@ export function TopBar({ onAskPa }: { onAskPa: () => void }) {
       <Button variant="outline" onClick={onAskPa}>
         <Bot strokeWidth={1.5} />
         Ask PA
-        <kbd className="type-meta ml-1 text-muted-foreground">⌘J</kbd>
+        <kbd className="type-meta ml-1 text-muted-foreground">{shortcut("J")}</kbd>
       </Button>
     </header>
   );

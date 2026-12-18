@@ -30,6 +30,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useLiveStatus } from "@/live/useLive";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
+import { shortcut } from "@/lib/platform";
 import { useCurrentProject, useMe, useSession } from "@/session";
 import { isActive, NAV_ME, NAV_PROJECT, type NavItem } from "./nav";
 
@@ -88,10 +89,10 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
             <ProjectSwitcher />
           </SidebarMenuItem>
           <SidebarMenuItem>
-            <SidebarMenuButton onClick={onSearch} tooltip="Search (⌘K)" className={cn(ITEM, "text-muted-foreground")}>
+            <SidebarMenuButton onClick={onSearch} tooltip={`Search (${shortcut("K")})`} className={cn(ITEM, "text-muted-foreground")}>
               <Search />
               <span className="flex-1">Search</span>
-              <kbd className="type-meta rounded border bg-background px-1 text-muted-foreground">⌘K</kbd>
+              <kbd className="type-meta rounded border bg-background px-1 text-muted-foreground">{shortcut("K")}</kbd>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
