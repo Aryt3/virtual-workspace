@@ -1,0 +1,271 @@
+/*
+ * Virtual Workspace tokens. Source of truth: docs/DESIGN.md.
+ * Everything is a CSS variable so a dark theme is a later change to this file only.
+ * `legacy` holds the old hand-written stylesheet for pages phase two has not rebuilt yet (see legacy.css);
+ * it sits below `components` and `utilities`, so Tailwind classes always win over it.
+ */
+@layer theme, base, legacy, components, utilities;
+
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  /* Neutrals */
+  --background: #ffffff;
+  --foreground: #18181b; /* primary text */
+  --foreground-secondary: #52525b; /* secondary text */
+  --muted-foreground: #71717a; /* muted text */
+  --placeholder: #a1a1aa;
+  --subtle: #fafafa; /* sidebar and subtle fills */
+  --muted: #f4f4f5; /* control fills (tabs list, skeleton) */
+  --accent: #f4f4f5; /* shadcn "accent" = the hover fill, not the brand colour */
+  --accent-foreground: #18181b;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8; /* hover or emphasis */
+  --input: #e4e4e7;
+
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
+  --primary: #18181b; /* primary buttons are near-black so the brand colour stays rare */
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #18181b;
+  --destructive: #dc2626;
+
+  /* The one accent: focus rings, selection, links, current-time line, my events, running agents */
+  --brand: #4f46e5;
+  --brand-hover: #4338ca;
+  --brand-subtle: #eef2ff;
+  --brand-foreground: #ffffff;
+  --ring: #4f46e5;
+
+  /* Status. Always pair with an icon or shape (StatusBadge / StatusDot do). */
+  --status-running: #4f46e5;
+  --status-running-subtle: #eef2ff;
+  --status-attention: #d97706; /* amber = waiting on a person, nothing else */
+  --status-attention-text: #92400e;
+  --status-attention-subtle: #fffbeb;
+  --status-attention-border: #fde68a;
+  --status-done: #16a34a;
+  --status-done-subtle: #f0fdf4;
+  --status-failed: #dc2626;
+  --status-failed-subtle: #fef2f2;
+  --status-failed-border: #fecaca;
+  --status-pending: #a1a1aa;
+  --status-paused: #71717a;
+
+  /* Radius: 6 controls and badges (rounded-md), 8 cards and nodes (rounded-lg), 12 dialogs and sheets (rounded-xl) */
+  --radius: 0.5rem;
+
+  --sidebar: #fafafa;
+  --sidebar-foreground: #52525b;
+  --sidebar-primary: #18181b;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f4f4f5;
+  --sidebar-accent-foreground: #18181b;
+  --sidebar-border: #e4e4e7;
+  --sidebar-ring: #4f46e5;
+}
+
+@theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-foreground-secondary: var(--foreground-secondary);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-placeholder: var(--placeholder);
+  --color-subtle: var(--subtle);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-destructive: var(--destructive);
+
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-subtle: var(--brand-subtle);
+  --color-brand-foreground: var(--brand-foreground);
+
+  --color-status-running: var(--status-running);
+  --color-status-running-subtle: var(--status-running-subtle);
+  --color-status-attention: var(--status-attention);
+  --color-status-attention-text: var(--status-attention-text);
+  --color-status-attention-subtle: var(--status-attention-subtle);
+  --color-status-attention-border: var(--status-attention-border);
+  --color-status-done: var(--status-done);
+  --color-status-done-subtle: var(--status-done-subtle);
+  --color-status-failed: var(--status-failed);
+  --color-status-failed-subtle: var(--status-failed-subtle);
+  --color-status-failed-border: var(--status-failed-border);
+  --color-status-pending: var(--status-pending);
+  --color-status-paused: var(--status-paused);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  /* 13/20, between text-xs (12/16) and text-sm (14/20) */
+  --text-13: 0.8125rem;
+  --text-13--line-height: 1.25rem;
+
+  /* No shadows on cards or controls. Popovers and menus use shadow-md, dialogs shadow-lg. */
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow: 0 0 #0000;
+  --shadow-md: 0 4px 16px rgb(0 0 0 / 0.08);
+  --shadow-lg: 0 16px 48px rgb(0 0 0 / 0.16);
+  --shadow-xl: 0 16px 48px rgb(0 0 0 / 0.16);
+  /* The one exception: a card lifted by a drag */
+  --shadow-lift: 0 8px 24px rgb(0 0 0 / 0.12);
+
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+}
+
+/*
+ * Type scale (size/line-height, weight). Use these, not ad-hoc text-* + font-* pairs. No 700, no uppercase labels.
+ */
+@utility type-meta {
+  /* Meta, badges, timestamps */
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+}
+@utility type-small {
+  /* Secondary text, table cells, node summaries */
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  font-weight: 400;
+}
+@utility type-body {
+  /* Body, inputs, buttons */
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 400;
+}
+@utility type-title {
+  /* Card titles, emphasised body */
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+}
+@utility type-section {
+  /* Section titles */
+  font-size: 1rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+}
+@utility type-page {
+  /* Page titles */
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+}
+@utility type-display {
+  /* Home headline numbers only */
+  font-size: 1.5rem;
+  line-height: 2rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hatching means exactly: private / busy (zinc) or an unconfirmed hold (amber). */
+@utility bg-hatch {
+  background-image: repeating-linear-gradient(135deg, var(--border) 0 1px, transparent 1px 6px);
+  background-color: var(--subtle);
+}
+@utility bg-hatch-attention {
+  background-image: repeating-linear-gradient(135deg, var(--status-attention-border) 0 1px, transparent 1px 6px);
+  background-color: var(--status-attention-subtle);
+}
+/* Dot grid for the agent tree canvas. */
+@utility bg-dot-grid {
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans antialiased;
+  }
+  /* Projectors and very wide screens: scale everything up one step. */
+  @media (min-width: 1800px) {
+    html {
+      font-size: 112.5%;
+    }
+  }
+  body {
+    @apply bg-background text-foreground text-sm;
+  }
+  /* Tabular figures on anything numeric. */
+  time,
+  table,
+  code,
+  pre,
+  kbd,
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+  ::placeholder {
+    color: var(--placeholder);
+  }
+  ::selection {
+    background: var(--brand-subtle);
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@keyframes status-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 35%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+}
+@utility animate-status-pulse {
+  animation: status-pulse 1.6s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
