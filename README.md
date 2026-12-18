@@ -77,6 +77,14 @@ flowchart LR
   run and stopped with it.
 - **Optional webhook nudge** tells Grok to check its inbox right away instead of polling.
 
+## Built with Grok Build
+
+- The `design/workspace-polish` branch was built with Grok Build and merged into `main`. It reworked the
+  agent workspace, the task page with its run history, calendar and task triage, touch handling on the board,
+  and the personal "Needs you" alerts.
+- Grok Build iterated against the running app and the existing API contract in
+  [`docs/CONTRACT.md`](docs/CONTRACT.md), so the frontend changes landed without backend changes.
+
 ## Creativity
 
 - A structural privacy boundary instead of a policy: the coordinating agent cannot see private data at all.
