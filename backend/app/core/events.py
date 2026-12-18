@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 
+PING_SECONDS = 15.0  # a comment line keeps proxies and the browser from timing out a quiet stream
 _subscribers: dict[str, set[asyncio.Queue]] = defaultdict(set)
 
 
@@ -48,18 +49,23 @@ async def stream(request: Request, topics: str = Query("global")) -> StreamingRe
     topic_list = [t for t in topics.split(",") if t]
 
     async def gen():
-        yield ": connected\n\n"
-        sub = subscribe(topic_list)
+        # Read the queue directly: wrapping `anext(subscribe(...))` in wait_for would cancel the generator on
+        # the first quiet ping interval, unsubscribe it and end the stream with an error.
+        queue: asyncio.Queue = asyncio.Queue()
+        for topic in topic_list:
+            _subscribers[topic].add(queue)
         try:
+            yield ": connected\n\n"
             while True:
                 try:
-                    event = await asyncio.wait_for(anext(sub), timeout=15)
+                    event = await asyncio.wait_for(queue.get(), timeout=PING_SECONDS)
                     yield f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
                 except TimeoutError:
                     if await request.is_disconnected():
                         break
                     yield ": ping\n\n"
         finally:
-            await sub.aclose()
+            for topic in topic_list:
+                _subscribers[topic].discard(queue)
 
     return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})

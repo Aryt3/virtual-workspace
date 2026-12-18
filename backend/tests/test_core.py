@@ -24,3 +24,26 @@ async def test_agent_tree_upsert(client):
     a = await upsert_node(name="lead", source="dots", external_id="d1", status="running")
     b = await upsert_node(source="dots", external_id="d1", name="lead", status="done")
     assert a["id"] == b["id"] and b["status"] == "done"
+
+
+async def test_event_stream_survives_quiet_periods(monkeypatch):
+    """A stream must keep delivering after a ping (no events for PING_SECONDS)."""
+    import asyncio
+
+    from app.core import events
+
+    class FakeRequest:
+        async def is_disconnected(self):
+            return False
+
+    monkeypatch.setattr(events, "PING_SECONDS", 0.05)
+    response = await events.stream(FakeRequest(), topics="global")
+    body = response.body_iterator
+    assert (await anext(body)).startswith(": connected")
+    assert await anext(body) == ": ping\n\n"
+    assert await anext(body) == ": ping\n\n"
+    events.publish("global", "test.event", {"n": 1})
+    chunk = await asyncio.wait_for(anext(body), 1)
+    assert chunk.startswith("event: test.event")
+    await body.aclose()
+    assert not any(events._subscribers["global"])
