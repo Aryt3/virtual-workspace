@@ -1,5 +1,5 @@
 import { Check, ChevronsUpDown, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -183,10 +183,16 @@ export interface ChoiceCardOption<T extends string> {
   label: string;
   /** One line. */
   description: string;
+  /** Before the label. */
+  icon?: ReactNode;
+  /** A small line under the description. */
+  note?: ReactNode;
+  /** Right-aligned: the option's state ("Connected"). */
+  badge?: ReactNode;
 }
 
-/** Radio cards: a few exclusive options with one line each (PA kind, meeting mode). */
-export function ChoiceCards<T extends string>({ value, onChange, options, columns = 1, ...rest }: { value: T; onChange: (next: T) => void; options: ChoiceCardOption<NoInfer<T>>[]; columns?: 1 | 2 | 3; "aria-label"?: string }) {
+/** Radio cards: a few exclusive options with one line each (PA kind, meeting mode). The only radio-card implementation. */
+export function ChoiceCards<T extends string>({ value, onChange, options, columns = 1, disabled, ...rest }: { value: T; onChange: (next: T) => void; options: ChoiceCardOption<NoInfer<T>>[]; columns?: 1 | 2 | 3; disabled?: boolean; "aria-label"?: string }) {
   return (
     <div
       data-slot="choice-cards"
@@ -202,7 +208,8 @@ export function ChoiceCards<T extends string>({ value, onChange, options, column
             type="button"
             role="radio"
             aria-checked={on}
-            onClick={() => onChange(o.value)}
+            disabled={disabled}
+            onClick={() => !on && onChange(o.value)}
             className={cn(
               "flex items-start gap-2.5 rounded-lg border p-3 text-left outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
               on ? "border-brand bg-brand-subtle/50" : "hover:border-border-strong",
@@ -211,10 +218,15 @@ export function ChoiceCards<T extends string>({ value, onChange, options, column
             <span className={cn("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border", on ? "border-brand" : "border-border-strong")}>
               {on && <span className="size-2 rounded-full bg-brand" />}
             </span>
-            <span className="grid min-w-0 gap-0.5">
-              <span className="type-title">{o.label}</span>
+            <span className="grid min-w-0 flex-1 gap-0.5">
+              <span className="flex items-center gap-2">
+                {o.icon}
+                <span className="type-title">{o.label}</span>
+              </span>
               <span className="type-small text-muted-foreground">{o.description}</span>
+              {o.note && <span className="mt-1 flex items-center gap-1.5 text-xs text-foreground-secondary">{o.note}</span>}
             </span>
+            {o.badge}
           </button>
         );
       })}

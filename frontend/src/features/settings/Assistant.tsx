@@ -4,14 +4,13 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { isMissing, request } from "@/api/client";
 import type { PaKind, User } from "@/api/types";
-import { formatDateTime, SegmentedControl, SourceIcon, StatusBadge } from "@/components/app";
+import { ChoiceCards, formatDateTime, SegmentedControl, SourceIcon, StatusBadge } from "@/components/app";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { PA_KINDS } from "@/features/auth/Setup";
-import { cn } from "@/lib/utils";
 import { useMe } from "@/session";
 import { Confirm, Fact, Field, Group, SaveButton, Section, useSaveProfile } from "./parts";
 
@@ -69,48 +68,35 @@ export function AssistantSection() {
 
   return (
     <Section title="Personal assistant" description="Your PA answers when the workspace needs a time from you. Whichever you choose, it offers free slots and nothing else.">
-      <div role="radiogroup" aria-label="Personal assistant" className="grid gap-2">
-        {PA_KINDS.map((k) => {
-          const on = me.pa_kind === k.value;
+      <ChoiceCards
+        aria-label="Personal assistant"
+        value={me.pa_kind}
+        onChange={(pa_kind) => save.mutate({ pa_kind })}
+        disabled={save.isPending}
+        options={PA_KINDS.map((k) => {
           const s = state(k.value);
-          return (
-            <button
-              key={k.value}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              disabled={save.isPending}
-              onClick={() => !on && save.mutate({ pa_kind: k.value })}
-              className={cn(
-                "flex items-start gap-3 rounded-lg border p-3 text-left outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                on ? "border-brand bg-brand-subtle/50" : "hover:border-border-strong",
-              )}
-            >
-              <span className={cn("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border", on ? "border-brand" : "border-border-strong")}>
-                {on && <span className="size-2 rounded-full bg-brand" />}
-              </span>
-              <span className="grid min-w-0 flex-1 gap-0.5">
-                <span className="flex items-center gap-2">
-                  <SourceIcon source={SOURCE[k.value]} tooltip={false} />
-                  <span className="type-title">{k.label}</span>
-                </span>
-                <span className="type-small text-muted-foreground">{LINE[k.value]}</span>
-                <span className="mt-1 flex items-center gap-1.5 text-xs text-foreground-secondary">
-                  <Lock className="size-3" strokeWidth={1.75} aria-hidden />
-                  Shares free slots only
-                </span>
-              </span>
-              {s === "connected" ? (
+          return {
+            value: k.value,
+            label: k.label,
+            description: LINE[k.value],
+            icon: <SourceIcon source={SOURCE[k.value]} tooltip={false} />,
+            note: (
+              <>
+                <Lock className="size-3" strokeWidth={1.75} aria-hidden />
+                Shares free slots only
+              </>
+            ),
+            badge:
+              s === "connected" ? (
                 <StatusBadge status="done" label="Connected" />
               ) : (
                 <Badge variant="outline" className="font-medium text-muted-foreground">
                   {s === "waiting" ? "Waiting for it to check in" : "Not connected"}
                 </Badge>
-              )}
-            </button>
-          );
+              ),
+          };
         })}
-      </div>
+      />
 
       {external ? (
         info.isError ? (
