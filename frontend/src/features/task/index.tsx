@@ -118,10 +118,10 @@ export function ExecutionView({ task, run, nodes: allNodes, log, people, decisio
 
   return (
     <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-      <ResizablePanel defaultSize="65%" minSize="30%">
+      <ResizablePanel defaultSize="68%" minSize="30%">
         <section aria-label="Agent tree" className="h-full bg-subtle">
           {loading ? (
-            <div className="flex h-full items-center gap-12 p-12" aria-busy>
+            <div className="flex h-full items-center gap-8 p-12" aria-busy>
               <Skeleton className="h-18 w-55" />
               <div className="grid gap-4">
                 <Skeleton className="h-18 w-55" />
@@ -145,7 +145,7 @@ export function ExecutionView({ task, run, nodes: allNodes, log, people, decisio
         </section>
       </ResizablePanel>
       <ResizableHandle className="focus-visible:ring-0 hover:bg-border-strong data-[separator=active]:bg-brand" />
-      <ResizablePanel defaultSize="35%" minSize={380} maxSize="60%">
+      <ResizablePanel defaultSize="32%" minSize={380} maxSize="60%">
         <Inspector task={task} run={run} tree={tree} log={log} people={people} selected={selected} onSelect={selectAndShow} decisions={decisions} readOnly={readOnly} viewerId={viewerId} />
       </ResizablePanel>
     </ResizablePanelGroup>

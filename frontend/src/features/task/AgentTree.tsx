@@ -42,7 +42,7 @@ import {
  */
 
 const FIT_MIN_ZOOM = 0.8;
-const FIT_PADDING = 32;
+const FIT_PADDING = 24;
 const TOOLBAR_SPACE = 56; // the floating toolbar at the top and the controls at the bottom
 
 export interface AgentTreeHandle {
@@ -423,12 +423,13 @@ const AgentCard = memo(function AgentCard({ id, data }: NodeProps<CardNode>) {
               selected && "border-brand ring-[3px] ring-brand/15 hover:border-brand",
             )}
           >
-            <div className={cn("flex items-center gap-2", quiet && "opacity-70")}>
+            <div className="flex items-center gap-2">
               <StatusDot status={status} />
-              <span className="type-title min-w-0 flex-1 truncate">{agent.name}</span>
+              {/* Finished agents step back by colour, not opacity: the text has to stay readable at 80% zoom. */}
+              <span className={cn("type-title min-w-0 flex-1 truncate", quiet && "text-foreground-secondary")}>{agent.name}</span>
               <SourceIcon source={agent.source} tooltip={false} />
             </div>
-            <p className={cn("type-small truncate text-muted-foreground", status === "waiting" && "text-status-attention-text", quiet && "opacity-70")}>
+            <p className={cn("type-small truncate text-muted-foreground", status === "waiting" && "text-status-attention-text")}>
               {now || agent.role || " "}
             </p>
           </div>
