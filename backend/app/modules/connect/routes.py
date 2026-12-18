@@ -1,11 +1,12 @@
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from app.core.models import User
 from app.core.users import current_user
 
-from . import auth, inbox
+from . import auth, inbox, service
 
 router = APIRouter(tags=["connect"])
 
@@ -56,4 +57,41 @@ async def reply(item_id: str, user: PA, body: Annotated[Any, Body()]) -> dict:
     try:
         return await inbox.reply(user, item_id, body)
     except inbox.InboxError as exc:
+        _raise(exc)
+
+
+# ---- manager and rooms -------------------------------------------------------------------------------
+
+
+class ChatIn(BaseModel):
+    message: str = Field(min_length=1)
+
+
+class MessageIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+@router.post("/api/connect/manager/chat")
+async def manager_chat(body: ChatIn, user: PA) -> dict:
+    return await service.manager_chat(user, body.message)
+
+
+@router.get("/api/connect/channels")
+async def list_channels(user: PA) -> list[dict]:
+    return await service.list_rooms(user)
+
+
+@router.get("/api/connect/channels/{channel_id}")
+async def read_channel(channel_id: str, user: PA, after: Annotated[int, Query(ge=0)] = 0) -> dict:
+    try:
+        return await service.read_room(user, channel_id, after)
+    except service.ConnectError as exc:
+        _raise(exc)
+
+
+@router.post("/api/connect/channels/{channel_id}/messages")
+async def post_message(channel_id: str, body: MessageIn, user: PA) -> dict:
+    try:
+        return await service.post_in_room(user, channel_id, body.text)
+    except service.ConnectError as exc:
         _raise(exc)

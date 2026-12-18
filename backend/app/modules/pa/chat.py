@@ -126,21 +126,27 @@ async def run_tool(user: User, name: str, args: dict, project_id: str | None, me
     raise ValueError(f"Unknown tool {name}")
 
 
-async def chat(user: User, message: str, project_id: str | None = None) -> dict:
-    """One user message in, the PA's answer out. Simple loop: call the model, run its tools, repeat."""
+async def chat(user: User, message: str, project_id: str | None = None, *, system: str | None = None,
+               tools: list[dict] | None = None, history_key: str | None = None) -> dict:
+    """One user message in, the PA's answer out. Simple loop: call the model, run its tools, repeat.
+
+    `system`, `tools` (a subset of `TOOLS`) and `history_key` let another front door reuse the loop with its
+    own persona and a separate conversation, still acting for `user` only.
+    """
     if not llm.available():
         return {"reply": "Your PA cannot reach its model right now. You can still request a meeting directly.",
                 "meeting_ids": [], "tools_used": []}
-    history = _history.setdefault(user.id, [])
+    tools = TOOLS if tools is None else tools
+    history = _history.setdefault(history_key or user.id, [])
     messages: list[dict] = [*history, {"role": "user", "content": message}]
     meetings: list[str] = []
     used: list[str] = []
     reply = ""
     try:
-        system = await _system(user)
+        system = system or await _system(user)
         for _ in range(MAX_TURNS):
             response = await anthropic_client().messages.create(
-                model=settings.model_default, max_tokens=8000, system=system, tools=TOOLS, messages=messages
+                model=settings.model_default, max_tokens=8000, system=system, tools=tools, messages=messages
             )
             reply = "".join(block.text for block in response.content if block.type == "text").strip() or reply
             if response.stop_reason == "pause_turn":
@@ -155,6 +161,8 @@ async def chat(user: User, message: str, project_id: str | None = None) -> dict:
                     continue
                 used.append(block.name)
                 try:
+                    if block.name not in {tool["name"] for tool in tools}:
+                        raise ValueError(f"Unknown tool {block.name}")
                     result = {"type": "tool_result", "tool_use_id": block.id,
                               "content": await run_tool(user, block.name, block.input, project_id, meetings)}
                 except Exception as exc:  # noqa: BLE001  (the model can correct itself)

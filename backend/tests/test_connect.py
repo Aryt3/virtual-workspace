@@ -4,6 +4,7 @@
 import asyncio
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -284,3 +285,97 @@ async def test_external_pa_without_a_token_answers_locally_at_once(client):
     assert done["status"] == "scheduled" and time.monotonic() - started < 0.4  # nobody was waited for
     assert [e["text"] for e in done["log"] if e["kind"] == "note"] == [
         "Ben has no dot connected yet, so the workspace calendar answers for Ben."]
+
+
+# ---- rooms ------------------------------------------------------------------------------------------
+
+
+async def test_outside_pa_reads_and_posts_in_its_owners_rooms(client):
+    from app.modules.pa import room
+
+    alice, ben, chloe = await trio(client)
+    ben_pa = await connect(client, ben, "dots")
+    opened = (await client.post("/api/pa/channels", json={"title": "Sync", "topic": "Find time this week",
+                                                          "participant_ids": [alice["id"], ben["id"]]})).json()
+
+    rooms = (await client.get("/api/connect/channels", headers=ben_pa)).json()
+    assert [(r["id"], r["status"]) for r in rooms] == [(opened["id"], "open")]
+    read = (await client.get(f"/api/connect/channels/{opened['id']}", headers=ben_pa)).json()
+    assert [(m["seq"], m["from"]) for m in read["messages"]] == [(1, "Manager")] and read["topic"] == "Find time this week"
+    assert {p["name"] for p in read["participants"]} == {"Alice", "Ben"}
+
+    posted = await client.post(f"/api/connect/channels/{opened['id']}/messages",
+                               json={"text": "Ben is free Tuesday after 14:00."}, headers=ben_pa)
+    assert posted.status_code == 200
+    assert (posted.json()["from_kind"], posted.json()["from_user_id"]) == ("pa", ben["id"])
+    newer = (await client.get(f"/api/connect/channels/{opened['id']}", params={"after": 1}, headers=ben_pa)).json()
+    assert [(m["from"], m["mine"], m["text"]) for m in newer["messages"]] == [
+        ("Ben's PA", True, "Ben is free Tuesday after 14:00.")]
+    # The humans see it in the room like any other PA message.
+    seen = (await client.get(f"/api/pa/channels/{opened['id']}")).json()["messages"][-1]
+    assert seen["from_kind"] == "pa" and seen["text"] == "Ben is free Tuesday after 14:00."
+
+    # When the room asks every PA for free time, Ben's dot answers through its inbox and that is what is posted.
+    dot = ExternalPA(client, ben_pa, free=[(at(15), at(16))])
+    people = {u["id"]: await user_row(u) for u in (alice, ben)}
+    options = await room.check_availability(opened, people, at(0), at(0, day=1), 30, "UTC")
+    assert await dot.stop() == ["get_availability"]
+    assert [c.start for c in options] == [at(15), at(15, 30)]
+    texts = [m["text"] for m in (await client.get(f"/api/pa/channels/{opened['id']}")).json()["messages"]]
+    assert "Ben is free: Mon 11 Jan 15:00–16:00 UTC." in texts
+
+    # Chloe is not in this room, so neither is her assistant; and a resolved room takes no more posts.
+    chloe_pa = await connect(client, chloe, "grok")
+    assert (await client.get(f"/api/connect/channels/{opened['id']}", headers=chloe_pa)).status_code == 404
+    from app.modules.pa import channels
+
+    await channels.resolve(opened["id"], "Tuesday it is.")
+    res = await client.post(f"/api/connect/channels/{opened['id']}/messages", json={"text": "ok"}, headers=ben_pa)
+    assert res.status_code == 409
+
+
+# ---- manager ----------------------------------------------------------------------------------------
+
+
+async def test_outside_pa_asks_the_manager_for_a_meeting(client, monkeypatch):
+    from app.modules.pa import chat, llm, service
+
+    alice, ben, chloe = await trio(client)
+    ben_pa = await connect(client, ben, "dots")
+    offline_reply = (await client.post("/api/connect/manager/chat", json={"message": "hi"}, headers=ben_pa)).json()
+    assert "cannot reach its model" in offline_reply["reply"] and offline_reply["meeting_ids"] == []
+
+    calls = []
+    script = [
+        SimpleNamespace(stop_reason="tool_use", content=[SimpleNamespace(
+            type="tool_use", id="tu_1", name="request_meeting", input={
+                "title": "Planning", "duration_minutes": 45, "participant_ids": [alice["id"], chloe["id"]],
+                "window_start": at(0).isoformat(), "window_end": at(0, day=1).isoformat()})]),
+        SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="It is being arranged.")]),
+    ]
+
+    class FakeMessages:
+        async def create(self, **kwargs):
+            calls.append(kwargs)
+            return script[len(calls) - 1]
+
+    async def none(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(chat, "anthropic_client", lambda: SimpleNamespace(messages=FakeMessages()))
+    monkeypatch.setattr(llm, "ask_json", none)
+    monkeypatch.setattr(llm, "ask_text", none)
+    dot = ExternalPA(client, ben_pa, free=[(at(15), at(16, 30))])
+
+    res = await client.post("/api/connect/manager/chat", headers=ben_pa,
+                            json={"message": "My owner needs 45 minutes with Alice and Chloe on Monday"})
+    body = res.json()
+    assert body["reply"] == "It is being arranged." and body["tools_used"] == ["request_meeting"]
+    assert "central manager" in calls[0]["system"] and "Ben" in calls[0]["system"] and alice["id"] in calls[0]["system"]
+    assert [tool["name"] for tool in calls[0]["tools"]] == ["request_meeting", "list_my_pending_decisions"]  # no calendar
+    done = await asyncio.wait_for(service.wait(body["meeting_ids"][0]), 10)
+    await dot.stop()
+    assert done["status"] == "scheduled" and done["organizer_id"] == ben["id"]
+    assert done["participant_ids"] == [ben["id"], alice["id"], chloe["id"]]
+    assert done["slot_start"] == at(15).isoformat()  # the dot that asked also answered for Ben
