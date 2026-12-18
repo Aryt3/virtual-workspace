@@ -14,6 +14,13 @@ class Settings(BaseSettings):
     agentphone_webhook_secret: str = ""
     agentphone_agent_id: str = ""
     agentphone_number_id: str = ""
+    # Optional Twilio number that forwards calls to countries AgentPhone will not dial (see phone/relay.py).
+    twilio_account_sid: str = ""
+    twilio_api_key_sid: str = ""
+    twilio_api_key_secret: str = ""
+    twilio_number: str = ""
+    twilio_number_sid: str = ""
+    phone_relay_prefixes: list[str] = ["+43"]
     public_base_url: str = "http://localhost:8000"
     model_default: str = "claude-opus-5-5"
     model_heavy: str = "claude-mythos-5-2"

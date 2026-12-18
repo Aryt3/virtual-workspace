@@ -69,6 +69,7 @@ def fake(monkeypatch):
     monkeypatch.setattr(settings, "agentphone_agent_id", "agt_test")
     monkeypatch.setattr(settings, "agentphone_number_id", "num_test")
     monkeypatch.setattr(settings, "agentphone_webhook_secret", "")
+    monkeypatch.setattr(settings, "twilio_number", "")  # no relay unless a test sets one up
     monkeypatch.setattr(settings, "anthropic_api_key", "")  # no LLM fallback in tests
     monkeypatch.setattr(service, "CALL_POLL_SECONDS", 0)
     phone_router._number_cache.clear()
@@ -442,3 +443,38 @@ async def test_status_when_unconfigured(client, fake, monkeypatch):
     monkeypatch.setattr(settings, "agentphone_api_key", "")
     status = (await client.get("/api/phone/status")).json()
     assert status["enabled"] is False and status["spent_today_usd"] == 0
+
+
+async def test_call_to_a_blocked_country_goes_through_the_relay(client, fake, monkeypatch):
+    from app.modules.phone import relay
+
+    twilio: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        twilio.append(request)
+        return httpx.Response(200, json={})
+
+    for key, value in {
+        "twilio_account_sid": "AC_test",
+        "twilio_api_key_sid": "SK_test",
+        "twilio_api_key_secret": "secret",
+        "twilio_number": "+18005550100",
+        "twilio_number_sid": "PN_test",
+    }.items():
+        monkeypatch.setattr(settings, key, value)
+    monkeypatch.setattr(relay, "transport", httpx.MockTransport(handler))
+    monkeypatch.setattr(relay, "SETTLE_SECONDS", 0)
+
+    user = await make_user(client)
+    await client.patch(f"/api/users/{user['id']}", json={"phone_number": "+43660000000"}, headers={"X-User-Id": user["id"]})
+    decision = await decisions.ask_user(user["id"], "task_offer", "Take task X?", ["accept", "delegate"])
+    result = await service.deliver_call(decision["id"], force_hours=True, watch=False)
+
+    assert result["sent"] is True
+    # Twilio was pointed at the person, showing the relay number as caller...
+    assert twilio[0].url.path.endswith("/IncomingPhoneNumbers/PN_test.json")
+    form = dict(httpx.QueryParams(twilio[0].content.decode()))
+    assert "PhoneNumber=%2B43660000000" in form["VoiceUrl"] and "CallerId=%2B18005550100" in form["VoiceUrl"]
+    # ...and AgentPhone dialled the relay, not the person.
+    _, _, call_body = next(r for r in fake.requests if r[1] == "/v1/calls")
+    assert call_body["toNumber"] == "+18005550100"

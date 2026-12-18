@@ -29,6 +29,7 @@ from app.core.llm import anthropic_client
 from app.core.models import Decision, User, now
 
 from . import client as ap
+from . import relay
 from .models import PhoneSession, PhoneSpend
 
 log = logging.getLogger("app.modules.phone")
@@ -486,13 +487,17 @@ async def deliver_call(decision_id: str, force_hours: bool = False, watch: bool 
         return {"sent": False, "reason": str(exc)}
     system, greeting = call_prompt(decision, user)
     try:
-        result = await ap.client().create_call(
-            number,
-            system_prompt=system,
-            initial_greeting=greeting,
-            ring_timeout_seconds=CALL_RING_TIMEOUT_SECONDS,
-        )
-    except ap.AgentPhoneError as exc:
+
+        async def place(to: str) -> dict:
+            return await ap.client().create_call(
+                to,
+                system_prompt=system,
+                initial_greeting=greeting,
+                ring_timeout_seconds=CALL_RING_TIMEOUT_SECONDS,
+            )
+
+        result = await (relay.dial_through(number, place) if relay.needed(number) else place(number))
+    except (ap.AgentPhoneError, relay.RelayError) as exc:
         await settle(spend_id, status="failed", cost=0.0, note=str(exc))
         log.warning("phone: call for decision %s not placed: %s", decision_id, exc)
         return {"sent": False, "reason": str(exc)}
