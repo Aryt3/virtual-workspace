@@ -14,13 +14,16 @@ import {
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api/client";
-import { keys, sortByPosition, useApplyTask, useUserMap } from "../api/hooks";
-import { TASK_STATUSES, type ID, type Task, type TaskStatus, type User } from "../api/types";
-import { Avatar, Empty, firstName, QueryState } from "../components/ui";
-import { applyNode } from "../live/applyNode";
-import { useLive } from "../live/useLive";
-import { useCurrentProject, useMe } from "../session";
+import { api } from "@/api/client";
+import { keys, sortByPosition, useApplyTask, useUserMap } from "@/api/hooks";
+import { TASK_STATUSES, type ID, type Task, type TaskStatus, type User } from "@/api/types";
+import { Avatar, Empty, firstName, QueryState } from "@/legacy/ui";
+import { applyNode } from "@/live/applyNode";
+import { useLive } from "@/live/useLive";
+import { PageActions } from "@/components/app";
+import { Button } from "@/components/ui/button";
+import { LegacyPage } from "@/legacy/LegacyPage";
+import { useCurrentProject, useMe } from "@/session";
 
 const COLUMN_LABEL: Record<TaskStatus, string> = {
   backlog: "Backlog",
@@ -38,10 +41,20 @@ interface DropTarget {
 export function BoardPage() {
   const { project, missing, loading } = useCurrentProject();
   const projects = useQuery({ queryKey: keys.projects, queryFn: api.projects });
-  if (loading) return <div className="loading">Loading projects…</div>;
-  if (missing) return <QueryState error={projects.error} module="board" what="projects" />;
-  if (!project) return <NoProject />;
-  return <Board projectId={project.id} />;
+  // Ported from the old UI as is; phase two rebuilds this screen on the design system.
+  return (
+    <LegacyPage>
+      {loading ? (
+        <QueryState error={null} loading what="projects" />
+      ) : missing ? (
+        <QueryState error={projects.error} what="projects" />
+      ) : !project ? (
+        <NoProject />
+      ) : (
+        <Board projectId={project.id} />
+      )}
+    </LegacyPage>
+  );
 }
 
 function NoProject() {
@@ -167,13 +180,16 @@ function Board({ projectId }: { projectId: ID }) {
     if (activeId && !list.some((t) => t.id === activeId)) setActiveId(null);
   }, [activeId, list]);
 
-  if (tasks.isLoading || tasks.isError) return <QueryState error={tasks.error} loading={tasks.isLoading} module="board" what="tasks" />;
+  if (tasks.isLoading || tasks.isError) return <QueryState error={tasks.error} loading={tasks.isLoading} what="tasks" />;
   const active = list.find((t) => t.id === activeId);
 
   return (
     <div className="board-page">
-      <div className="page-head">
-        <h1>Board</h1>
+      <PageActions>
+        <Button onClick={() => setPlanOpen(true)}>Plan from brief</Button>
+      </PageActions>
+      <div className="mb-4 flex items-center gap-5">
+        <h1 className="type-page">Board</h1>
         <dl className="stats">
           <div>
             <dt>Tasks</dt>
@@ -188,11 +204,6 @@ function Board({ projectId }: { projectId: ID }) {
             <dd>{[...agentsByTask.values()].reduce((a, b) => a + b.running, 0)}</dd>
           </div>
         </dl>
-        <div className="page-actions">
-          <button className="btn btn-primary" onClick={() => setPlanOpen(true)}>
-            Plan from brief
-          </button>
-        </div>
       </div>
       <DndContext
         sensors={sensors}

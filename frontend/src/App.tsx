@@ -4,6 +4,7 @@ import { AgentsPage } from "@/features/agents";
 import { SetupPage } from "@/features/auth/Setup";
 import { SignInPage } from "@/features/auth/SignIn";
 import { SignUpPage } from "@/features/auth/SignUp";
+import { BoardPage } from "@/features/board";
 import { CalendarPage } from "@/features/calendar";
 import { KitPage } from "@/features/dev";
 import { HomePage } from "@/features/home";
@@ -57,6 +58,7 @@ function Gate() {
         <Route element={<AppShell />}>
           <Route index element={<HomePage />} />
           <Route path="calendar" element={<CalendarPage />} />
+          <Route path="board" element={<BoardPage />} />
           <Route path="agents" element={<AgentsPage />} />
           <Route path="team" element={<TeamPage />} />
           <Route path="dev/kit" element={<KitPage />} />
