@@ -135,6 +135,9 @@ function Body({ row }: { row: Row }) {
   }
 }
 
+// The thin rail from one row's avatar to the next, which makes the rows read as one timeline.
+const RAIL = "before:absolute before:top-8 before:-bottom-1 before:left-[9.5px] before:w-px before:bg-border last:before:hidden";
+
 export function TimelineRow({ row, meId }: { row: Row; meId: ID }) {
   const s = row.speaker;
   const time = (
@@ -184,9 +187,6 @@ export function TimelineRow({ row, meId }: { row: Row; meId: ID }) {
     </li>
   );
 }
-
-// The thin rail from one row's avatar to the next, which makes the rows read as one timeline.
-const RAIL = "before:absolute before:top-8 before:-bottom-1 before:left-[9.5px] before:w-px before:bg-border last:before:hidden";
 
 /** The list the rows sit in. */
 export function Timeline({ children, className }: { children: ReactNode; className?: string }) {
